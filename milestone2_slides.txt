@@ -1,0 +1,166 @@
+=== ppt/slides/slide1.xml ===
+Milestone 2
+Workflow Automation & Collaboration
+=== ppt/slides/slide2.xml ===
+Day 1 – Issue Classification & Prioritization
+Learn how to categorize and rank bugs.
+Issue types: Bug, Feature Request, Enhancement, Technical Debt.
+Severity: Critical, High, Medium, Low.
+Priority: P1, P2, P3, P4.
+Categorize issues by affected module and business impact.
+=== ppt/slides/slide3.xml ===
+What is issue classification?
+Issue classification means grouping issues based on their type, such as bugs, feature requests, enhancements, and technical debt.
+What is severity?
+Severity describes how seriously a bug affects the application.
+Critical: The application crashes or a major function is unavailable.
+High: An important feature is not working.
+Medium: A feature has a problem but the application can still be used.
+Low: A minor issue, such as a small UI alignment problem.
+=== ppt/slides/slide4.xml ===
+What is priority?
+Priority determines how soon a bug should be fixed.
+P1: Fix immediately.
+P2: Fix soon.
+P3: Fix when possible.
+P4: Low-priority fix.
+What is an affected module?
+It identifies the part of the application where the issue occurs, such as Login, Dashboard, Payment, or Reports.
+=== ppt/slides/slide5.xml ===
+
+=== ppt/slides/slide6.xml ===
+3. Practical task
+Ask interns to update their existing 
+BugFlow
+ application.
+Add an Issue Type dropdown.
+Add a Severity dropdown.
+Add a Priority dropdown.
+Add an Affected Module field.
+Display these fields in the issue list.
+Save the details in the database.
+=== ppt/slides/slide7.xml ===
+Expected output: An issue list displaying issue type, severity, priority, and status.
+=== ppt/slides/slide8.xml ===
+
+=== ppt/slides/slide9.xml ===
+Day 2 – Collaboration & Comments
+Enable team members to discuss issues.
+Add comments to an issue.
+Display the comment author and timestamp.
+Add attachment upload support.
+Maintain issue activity history.
+=== ppt/slides/slide10.xml ===
+What is collaboration?
+Collaboration allows developers, testers, and project managers to communicate and work together to resolve issues.
+Key concepts:
+Comments: Team members can discuss an issue and share updates.
+Attachments: Users can upload screenshots, error logs, or other supporting files.
+Activity History: Records actions performed on an issue, such as assignment changes or status updates.
+Author and Timestamp: Each comment displays who posted it and when.
+=== ppt/slides/slide11.xml ===
+Task: Create a comments section and activity timeline for each issue.
+Expected output: An issue details page showing comments, attachments, and recent activities.
+=== ppt/slides/slide12.xml ===
+
+=== ppt/slides/slide13.xml ===
+Day 3 – Sprint Planning & Backlog Management
+Organize issues into development sprints.
+Understand product backlog and sprint.
+Create a sprint with a name and start/end dates.
+Assign issues to a sprint.
+Track pending and completed sprint issues.
+=== ppt/slides/slide14.xml ===
+What is a backlog?
+A backlog is a list of issues, bugs, features, and tasks that need to be completed in a project.
+What is a sprint?
+A sprint is a fixed period during which a team works to complete selected tasks. For example, a sprint may last one or two weeks.
+What is sprint planning?
+Sprint planning is the process of selecting issues from the backlog and assigning them to a sprint.
+=== ppt/slides/slide15.xml ===
+What is a sprint board?
+A sprint board displays tasks according to their current status:
+To Do: Work has not started.
+In Progress: Work is ongoing.
+Done: Work is completed.
+=== ppt/slides/slide16.xml ===
+
+=== ppt/slides/slide17.xml ===
+3. Practical task
+Ask interns to implement these features in their 
+BugFlow
+ application:
+Create a sprint with a name, start date, and end date.
+Display all unassigned issues in the backlog.
+Select issues and assign them to a sprint.
+Display sprint issues in To Do, In Progress, and Done columns.
+Update the issue status and reflect the change on the board.
+Store sprint details and issue assignments in the database.
+=== ppt/slides/slide18.xml ===
+Task: Create a sprint and move selected backlog issues into it.
+Expected output: A sprint board displaying To Do, In Progress, and Done issues.
+=== ppt/slides/slide19.xml ===
+
+=== ppt/slides/slide20.xml ===
+Day 4 – Workflow Automation & Lifecycle Validation
+Control how issues move between statuses.
+Understand issue lifecycle transitions.
+Validate permitted status changes.
+Prevent invalid transitions.
+Record status changes in activity history.
+=== ppt/slides/slide21.xml ===
+What is an issue lifecycle
+?
+An issue lifecycle is the sequence of stages an issue follows from creation to closure.
+Example workflow:
+Open
+In Progress
+Testing
+After testing succeeds
+Resolved
+Closed
+=== ppt/slides/slide22.xml ===
+Key concepts:
+Status transition: Changing an issue from one status to another.
+Workflow validation: Checking whether a status change is allowed.
+Workflow automation: Automatically performing actions when specific conditions are met.
+Activity tracking: Recording every status change with the user and timestamp.
+=== ppt/slides/slide23.xml ===
+Task: Implement and test rules such as Open → In Progress → Testing → Resolved → Closed.
+Expected output: A working issue workflow that accepts valid transitions and rejects invalid ones.
+=== ppt/slides/slide24.xml ===
+
+=== ppt/slides/slide25.xml ===
+Day 5 – Integration, Testing & Final Demo
+Connect the modules and verify the complete workflow.
+Integrate classification, comments, sprints, and status tracking.
+Test issue assignment and collaboration.
+Check data persistence and validation.
+Prepare screenshots and a demonstration.
+=== ppt/slides/slide26.xml ===
+What is integration?
+Integration means connecting different modules so they work together as one application.
+What is software testing?
+Software testing checks whether the application works as expected and identifies errors.
+Key concepts:
+Integration Testing: Verify that different modules work together.
+Functional Testing: Check whether each feature works correctly.
+Validation Testing: Ensure invalid inputs and status transitions are rejected.
+Regression Testing: Check that existing features continue working after changes.
+=== ppt/slides/slide27.xml ===
+Task: Demonstrate one issue from creation through assignment, development, testing, and closure, including comments and sprint assignment.
+Expected output: An integrated Milestone 2 application with a working workflow and collaboration features.
+=== ppt/slides/slide28.xml ===
+
+=== ppt/slides/slide29.xml ===
+Testing deliverables
+Interns must prepare test cases and demonstrate the following:
+Issue classification and priority selection work correctly.
+Comments are saved and displayed without data loss.
+Attachments can be uploaded and accessed.
+Sprint creation and issue assignment work correctly.
+Valid status transitions succeed.
+Invalid status transitions are rejected.
+Activity history records relevant changes.
+Existing Milestone 1 features continue to work.
+=== ppt/slides/slide30.xml ===

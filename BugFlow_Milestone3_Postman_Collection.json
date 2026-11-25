@@ -1,0 +1,912 @@
+{
+  "info": {
+    "_postman_id": "bugflow-complete-rest-api-collection",
+    "name": "BugFlow - Complete REST API Collection (Milestone 1, 2, 3)",
+    "description": "Comprehensive Postman collection for BugFlow: Intelligent Software Defect Tracking System with Resolution Assistance.\nCovers Authentication, Defect CRUD, Status Transitions, Comments, Attachments, Sprints & Backlog, Reports, Analytics & Quality Metrics, GitHub VCS, and CI/CD Automation.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "jwt_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "test_bug_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "test_sprint_id",
+      "value": "1",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. System Health & Infrastructure",
+      "item": [
+        {
+          "name": "FastAPI Server Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": ["{{base_url}}"],
+              "path": ["health"]
+            }
+          }
+        },
+        {
+          "name": "PostgreSQL Database Engine Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/db-health",
+              "host": ["{{base_url}}"],
+              "path": ["db-health"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Authentication",
+      "item": [
+        {
+          "name": "Admin Login (Obtain JWT Token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "pm.test(\"Status code is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Token acquired and auto-saved to {{jwt_token}}\", function () {",
+                  "    pm.expect(jsonData.access_token).to.not.be.empty;",
+                  "    pm.collectionVariables.set(\"jwt_token\", jsonData.access_token);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"santhosh_dev\",\n  \"password\": \"password123\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Developer Login (Obtain JWT Token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "pm.test(\"Status code is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Token acquired and auto-saved\", function () {",
+                  "    pm.expect(jsonData.access_token).to.not.be.empty;",
+                  "    pm.collectionVariables.set(\"jwt_token\", jsonData.access_token);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"bugflow_student\",\n  \"password\": \"password123\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Project Manager Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"bugflow_test\",\n  \"password\": \"password123\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Tester Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"santhosh_test\",\n  \"password\": \"password123\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Public Registration (Developer Role)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"new_developer_test\",\n  \"email\": \"new_dev@example.com\",\n  \"password\": \"password123\",\n  \"role\": \"Developer\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/register",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "register"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Issue & Defect Management (CRUD)",
+      "item": [
+        {
+          "name": "GET All Defects (Ascending Order & Pagination)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/bugs?limit=50&skip=0",
+              "host": ["{{base_url}}"],
+              "path": ["bugs"],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "50"
+                },
+                {
+                  "key": "skip",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Defects with Filters (Status & Priority)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/bugs?status=Open&priority=High",
+              "host": ["{{base_url}}"],
+              "path": ["bugs"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "Open"
+                },
+                {
+                  "key": "priority",
+                  "value": "High"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Single Defect by ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/bugs/{{test_bug_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["bugs", "{{test_bug_id}}"]
+            }
+          }
+        },
+        {
+          "name": "POST Create New Defect",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var data = pm.response.json();",
+                  "pm.test(\"Status code is 201 Created\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "if (data.id) {",
+                  "    pm.collectionVariables.set(\"test_bug_id\", String(data.id));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Payment Gateway Webhook Timeout on Peak Traffic\",\n  \"description\": \"Payment confirmation webhooks encounter 504 Gateway Timeout during high concurrency tests.\",\n  \"priority\": \"High\",\n  \"status\": \"Open\",\n  \"issue_type\": \"Bug\",\n  \"severity\": \"High\",\n  \"affected_module\": \"API / Backend\",\n  \"business_impact\": \"May delay real-time order fulfillment\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/bugs",
+              "host": ["{{base_url}}"],
+              "path": ["bugs"]
+            }
+          }
+        },
+        {
+          "name": "PUT Update Defect Details",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Payment Gateway Webhook Timeout (Updated Details)\",\n  \"description\": \"Increased socket timeout to 30s and implemented retry queue with exponential backoff.\",\n  \"priority\": \"Medium\",\n  \"severity\": \"Medium\",\n  \"affected_module\": \"API / Backend\",\n  \"business_impact\": \"Low\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/bugs/{{test_bug_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["bugs", "{{test_bug_id}}"]
+            }
+          }
+        },
+        {
+          "name": "PUT Update Defect Status (Workflow Validation)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/bugs/{{test_bug_id}}/status?new_status=In%20Progress",
+              "host": ["{{base_url}}"],
+              "path": ["bugs", "{{test_bug_id}}", "status"],
+              "query": [
+                {
+                  "key": "new_status",
+                  "value": "In Progress"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "PATCH Partial Update Defect Status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/bugs/{{test_bug_id}}/status?new_status=Testing",
+              "host": ["{{base_url}}"],
+              "path": ["bugs", "{{test_bug_id}}", "status"],
+              "query": [
+                {
+                  "key": "new_status",
+                  "value": "Testing"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "PUT Assign Defect to Developer",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assigned_to\": 2\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/bugs/{{test_bug_id}}/assign",
+              "host": ["{{base_url}}"],
+              "path": ["bugs", "{{test_bug_id}}", "assign"]
+            }
+          }
+        },
+        {
+          "name": "GET Project-wise Issues (Grouped by Module)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/projects/issues?project_name=BugFlow%20Core",
+              "host": ["{{base_url}}"],
+              "path": ["projects", "issues"],
+              "query": [
+                {
+                  "key": "project_name",
+                  "value": "BugFlow Core"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "DELETE Defect by ID (Auto-Renumbering)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/bugs/{{test_bug_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["bugs", "{{test_bug_id}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Comments & Activity History",
+      "item": [
+        {
+          "name": "GET Comments for Defect",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/bugs/{{test_bug_id}}/comments",
+              "host": ["{{base_url}}"],
+              "path": ["bugs", "{{test_bug_id}}", "comments"]
+            }
+          }
+        },
+        {
+          "name": "POST Add Comment to Defect",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"Investigated the root cause in the connection pool. Patch applied in feature branch.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/bugs/{{test_bug_id}}/comments",
+              "host": ["{{base_url}}"],
+              "path": ["bugs", "{{test_bug_id}}", "comments"]
+            }
+          }
+        },
+        {
+          "name": "GET Activity History for Defect",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/bugs/{{test_bug_id}}/activities",
+              "host": ["{{base_url}}"],
+              "path": ["bugs", "{{test_bug_id}}", "activities"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Sprints & Backlog Management",
+      "item": [
+        {
+          "name": "GET All Sprints",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sprints",
+              "host": ["{{base_url}}"],
+              "path": ["sprints"]
+            }
+          }
+        },
+        {
+          "name": "GET Sprint Details by ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/sprints/{{test_sprint_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["sprints", "{{test_sprint_id}}"]
+            }
+          }
+        },
+        {
+          "name": "GET Backlog Issues (Unassigned to Sprints)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/backlog",
+              "host": ["{{base_url}}"],
+              "path": ["backlog"]
+            }
+          }
+        },
+        {
+          "name": "POST Create New Sprint",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sprint 3 - Performance & Stability\",\n  \"goal\": \"Stabilize database connection pools and reduce MTTR\",\n  \"start_date\": \"2026-11-21T00:00:00Z\",\n  \"end_date\": \"2026-12-05T00:00:00Z\",\n  \"status\": \"Active\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/sprints",
+              "host": ["{{base_url}}"],
+              "path": ["sprints"]
+            }
+          }
+        },
+        {
+          "name": "POST Assign Issues to Sprint",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"issue_ids\": [1, 2]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/sprints/{{test_sprint_id}}/issues",
+              "host": ["{{base_url}}"],
+              "path": ["sprints", "{{test_sprint_id}}", "issues"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Project Analytics & Quality Monitoring",
+      "item": [
+        {
+          "name": "GET Project Analytics (Defect Density, MTTR, Trends)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/analytics/project",
+              "host": ["{{base_url}}"],
+              "path": ["analytics", "project"]
+            }
+          }
+        },
+        {
+          "name": "GET Software Quality Health Metrics",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/analytics/quality-metrics",
+              "host": ["{{base_url}}"],
+              "path": ["analytics", "quality-metrics"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Reports & PDF Generation",
+      "item": [
+        {
+          "name": "GET Real-time Report Summary",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/reports?report_type=Issue%20Summary%20Report",
+              "host": ["{{base_url}}"],
+              "path": ["reports"],
+              "query": [
+                {
+                  "key": "report_type",
+                  "value": "Issue Summary Report"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Export PDF Report",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/reports/export-pdf?report_type=Issue%20Summary%20Report",
+              "host": ["{{base_url}}"],
+              "path": ["reports", "export-pdf"],
+              "query": [
+                {
+                  "key": "report_type",
+                  "value": "Issue Summary Report"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. GitHub VCS Integration",
+      "item": [
+        {
+          "name": "GET Connected GitHub Repository Info",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/integrations/github",
+              "host": ["{{base_url}}"],
+              "path": ["integrations", "github"]
+            }
+          }
+        },
+        {
+          "name": "POST Configure GitHub Repository",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"repo_name\": \"santhosh/bugflow-python\",\n  \"repo_url\": \"https://github.com/santhosh/bugflow-python\",\n  \"default_branch\": \"main\",\n  \"is_active\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/integrations/github",
+              "host": ["{{base_url}}"],
+              "path": ["integrations", "github"]
+            }
+          }
+        },
+        {
+          "name": "GET Linked Commits for Defect",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/bugs/{{test_bug_id}}/commits",
+              "host": ["{{base_url}}"],
+              "path": ["bugs", "{{test_bug_id}}", "commits"]
+            }
+          }
+        },
+        {
+          "name": "POST Manually Link Commit to Defect",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"commit_hash\": \"7a8b9c0d1e2f34567890abcdef1234567890abcd\",\n  \"commit_message\": \"Resolve boundary condition in pagination controller (fixes #1)\",\n  \"author_name\": \"santhosh_dev\",\n  \"author_email\": \"santhosh@example.com\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/bugs/{{test_bug_id}}/commits",
+              "host": ["{{base_url}}"],
+              "path": ["bugs", "{{test_bug_id}}", "commits"]
+            }
+          }
+        },
+        {
+          "name": "POST GitHub Webhook (Push Event Auto-Link & Resolution)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"repository\": {\n    \"full_name\": \"santhosh/bugflow-python\"\n  },\n  \"commits\": [\n    {\n      \"id\": \"c4d5e6f7a8b90123456789abcdef0123456789ab\",\n      \"message\": \"Fix database connection leak in health check (fixes #1)\",\n      \"author\": {\n        \"name\": \"santhosh_dev\",\n        \"email\": \"santhosh@example.com\"\n      },\n      \"url\": \"https://github.com/santhosh/bugflow-python/commit/c4d5e6f7a8b90123456789abcdef0123456789ab\",\n      \"timestamp\": \"2026-11-21T10:45:00Z\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/integrations/github/webhook",
+              "host": ["{{base_url}}"],
+              "path": ["integrations", "github", "webhook"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. CI/CD Pipeline Automation",
+      "item": [
+        {
+          "name": "GET Recent CI/CD Build Runs",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/integrations/ci/builds",
+              "host": ["{{base_url}}"],
+              "path": ["integrations", "ci", "builds"]
+            }
+          }
+        },
+        {
+          "name": "POST Record CI/CD Build Run",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"workflow_name\": \"BugFlow CI/CD Automated Test Suite\",\n  \"commit_hash\": \"c4d5e6f\",\n  \"branch\": \"main\",\n  \"status\": \"Success\",\n  \"triggered_by\": \"GitHub Actions CI\",\n  \"test_summary\": \"24/24 unit & integration tests passed in 32s\",\n  \"duration_seconds\": 32,\n  \"build_url\": \"https://github.com/santhosh/bugflow-python/actions/runs/8892014\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/integrations/ci/builds",
+              "host": ["{{base_url}}"],
+              "path": ["integrations", "ci", "builds"]
+            }
+          }
+        },
+        {
+          "name": "POST Trigger CI/CD Pipeline Simulation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/integrations/ci/simulate",
+              "host": ["{{base_url}}"],
+              "path": ["integrations", "ci", "simulate"]
+            }
+          }
+        },
+        {
+          "name": "POST Synchronize Defect Status from CI/CD",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwt_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/integrations/ci/sync",
+              "host": ["{{base_url}}"],
+              "path": ["integrations", "ci", "sync"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
