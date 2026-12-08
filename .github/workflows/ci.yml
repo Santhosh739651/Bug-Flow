@@ -1,0 +1,107 @@
+name: BugFlow Continuous Integration & Quality Assurance (CI/CD)
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  backend-test:
+    name: FastAPI Backend Configuration, Imports & Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD || 'ci_test_postgres_pw' }}
+          POSTGRES_DB: bugflow_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python Environment
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest httpx psycopg[binary]
+
+      - name: Verify Application Imports & Configuration
+        env:
+          DATABASE_URL: "postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD || 'ci_test_postgres_pw' }}@localhost:5432/bugflow_db"
+          JWT_SECRET_KEY: ${{ secrets.CI_JWT_SECRET_KEY || 'ci-ephemeral-test-signing-key' }}
+        run: |
+          python -m py_compile app/main.py app/models.py app/schemas.py app/database.py app/analytics.py app/reports.py app/github_service.py
+          python -c "from app.main import app; print('FastAPI app loaded:', app.title, 'routes:', len(app.routes))"
+
+      - name: Execute Automated Backend & Integration Tests
+        env:
+          DATABASE_URL: "postgresql+psycopg://postgres:${{ secrets.CI_POSTGRES_PASSWORD || 'ci_test_postgres_pw' }}@localhost:5432/bugflow_db"
+          JWT_SECRET_KEY: ${{ secrets.CI_JWT_SECRET_KEY || 'ci-ephemeral-test-signing-key' }}
+        run: |
+          python test_cicd_suite.py --json-out cicd-test-results.json
+          python test_github_issues_sync.py
+
+      - name: Upload Test Results Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bugflow-backend-test-results
+          path: cicd-test-results.json
+
+  frontend-build:
+    name: Vite React Frontend Lint & Production Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js Runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: 'frontend/package-lock.json'
+
+      - name: Install Frontend Dependencies
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: Run Frontend Linter (Oxlint)
+        working-directory: ./frontend
+        run: npm run lint
+
+      - name: Build Production Assets
+        working-directory: ./frontend
+        run: npm run build
+
+  sync-verification:
+    name: Milestone 3 Issue Synchronization & Verification
+    needs: [backend-test, frontend-build]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Notify CI/CD Pipeline Success
+        run: |
+          echo "=========================================="
+          echo "BugFlow CI/CD Pipeline Executed Successfully"
+          echo "All automated tests and builds PASSED."
+          echo "=========================================="

@@ -1,0 +1,57 @@
+{
+  "benchmark": {
+    "GET /bugs?limit=100": {
+      "requests": 60,
+      "avg_ms": 199.32,
+      "median_ms": 196.82,
+      "p95_ms": 379.11,
+      "min_ms": 36.49,
+      "max_ms": 417.37,
+      "target_met": false
+    },
+    "GET /projects/issues": {
+      "requests": 60,
+      "avg_ms": 256.36,
+      "median_ms": 251.33,
+      "p95_ms": 415.03,
+      "min_ms": 147.81,
+      "max_ms": 466.51,
+      "target_met": false
+    },
+    "GET /analytics/project": {
+      "requests": 60,
+      "avg_ms": 280.1,
+      "median_ms": 282.6,
+      "p95_ms": 411.55,
+      "min_ms": 160.06,
+      "max_ms": 510.71,
+      "target_met": false
+    },
+    "GET /integrations/github": {
+      "requests": 60,
+      "avg_ms": 121.35,
+      "median_ms": 122.8,
+      "p95_ms": 216.46,
+      "min_ms": 36.39,
+      "max_ms": 249.57,
+      "target_met": true
+    },
+    "GET /integrations/ci/builds": {
+      "requests": 60,
+      "avg_ms": 115.41,
+      "median_ms": 104.51,
+      "p95_ms": 260.15,
+      "min_ms": 34.18,
+      "max_ms": 262.34,
+      "target_met": true
+    }
+  },
+  "consistency": {
+    "checks_passed": 6,
+    "total_checks": 6,
+    "consistency_percent": 100.0,
+    "total_issues": 11
+  },
+  "cicd_sync_pass": true,
+  "webhook_pass": true
+}

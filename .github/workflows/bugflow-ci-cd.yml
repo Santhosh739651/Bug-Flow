@@ -1,0 +1,134 @@
+name: BugFlow CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-and-validate:
+    name: Build & Code Validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run Python code validation
+        run: |
+          python -m py_compile app/main.py app/models.py app/schemas.py app/database.py app/github_service.py app/analytics.py app/reports.py test_cicd_suite.py
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: 'frontend/package-lock.json'
+
+      - name: Install frontend dependencies
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: Run frontend linter
+        working-directory: ./frontend
+        run: npm run lint
+
+      - name: Build frontend production bundle
+        working-directory: ./frontend
+        run: npm run build
+
+  automated-tests:
+    name: Automated Backend & Integration Tests
+    needs: build-and-validate
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: bugflow_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Execute BugFlow automated test suite
+        env:
+          DATABASE_URL: "postgresql+psycopg://postgres:password@localhost:5432/bugflow_db"
+        run: |
+          python test_cicd_suite.py --json-out cicd-test-results.json
+
+      - name: Publish test summary
+        if: always()
+        run: |
+          if [ -f cicd-test-results.json ]; then
+            echo "### BugFlow Automated Test Results" >> "$GITHUB_STEP_SUMMARY"
+            python -c "
+          import json
+          with open('cicd-test-results.json') as f:
+              d = json.load(f)
+          print(f\"**Pass Rate:** {d['passed_tests']}/{d['total_tests']} ({d['pass_percentage']}%)\")
+          for t in d['tests']:
+              icon = '✅' if t['status'] == 'passed' else '❌'
+              print(f\"- {icon} **{t['name']}** ({t['duration_ms']}ms): {t['details']}\")
+          " >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload test results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bugflow-test-results
+          path: cicd-test-results.json
+          if-no-files-found: warn
+
+  deploy:
+    name: Production Deployment
+    needs: [build-and-validate, automated-tests]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    environment: production
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Verify deployment configuration
+        run: |
+          echo "Deploying BugFlow commit ${GITHUB_SHA} to configured production environment..."
