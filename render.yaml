@@ -1,3 +1,8 @@
+databases:
+  - name: bugflow-db
+    databaseName: bugflow_db
+    plan: free
+
 services:
   - type: web
     name: bugflow-backend
@@ -10,7 +15,9 @@ services:
       - key: ENVIRONMENT
         value: production
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: bugflow-db
+          property: connectionString
       - key: JWT_SECRET_KEY
         generateValue: true
       - key: ALLOWED_ORIGINS
