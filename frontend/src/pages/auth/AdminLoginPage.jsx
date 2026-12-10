@@ -8,11 +8,9 @@ import {
   Lock,
   User,
   AlertCircle,
-  ArrowRight,
   Eye,
   EyeOff,
   Terminal,
-  HelpCircle,
   X,
   Users,
 } from 'lucide-react';

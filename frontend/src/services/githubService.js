@@ -129,6 +129,23 @@ export const githubService = {
     const response = await api.post(`/github/bugs/${bugId}/issue/sync`);
     return response.data;
   },
+
+  async getDeveloperMappings() {
+    const response = await api.get('/github/developers/mapping');
+    return response.data;
+  },
+
+  async updateDeveloperMapping(userId, githubUsername) {
+    const response = await api.put(`/github/developers/${userId}/mapping`, {
+      github_username: githubUsername || null,
+    });
+    return response.data;
+  },
+
+  async getBugBranches(bugId) {
+    const response = await api.get(`/github/bugs/${bugId}/branches`);
+    return response.data;
+  },
 };
 
 export default githubService;

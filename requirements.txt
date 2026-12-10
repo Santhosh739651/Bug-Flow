@@ -2,7 +2,7 @@ fastapi
 uvicorn[standard]
 sqlalchemy
 psycopg[binary]
-pydantic-settings
+python-dotenv
 email-validator
 pwdlib[argon2]
 PyJWT

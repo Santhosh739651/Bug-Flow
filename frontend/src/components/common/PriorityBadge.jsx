@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowDown, Minus, ArrowUp, Flame, AlertCircle } from 'lucide-react';
+import { ArrowDown, Minus, ArrowUp, Flame } from 'lucide-react';
 
 export const PriorityBadge = ({ priority }) => {
   const getBadgeConfig = (priorityStr) => {

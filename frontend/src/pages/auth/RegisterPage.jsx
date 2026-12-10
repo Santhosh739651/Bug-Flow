@@ -12,7 +12,6 @@ import {
   ShieldCheck,
   Eye,
   EyeOff,
-  Shield,
   BadgeCheck,
 } from 'lucide-react';
 import ThemeToggle from '../../components/common/ThemeToggle';

@@ -32,7 +32,6 @@ export const EditIssuePage = () => {
   const [businessImpact, setBusinessImpact] = useState('Moderate');
   const [sprintId, setSprintId] = useState('');
   const [sprints, setSprints] = useState([]);
-  const [assignedTo, setAssignedTo] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -59,7 +58,6 @@ export const EditIssuePage = () => {
         setBusinessImpact(bug.business_impact || 'Moderate');
         setSprintId(bug.sprint_id ? String(bug.sprint_id) : '');
         setSprints(sprintsList);
-        setAssignedTo(bug.assigned_to);
 
         // Client-side check matching backend
         const isAssignedDev = user?.role === 'Developer' && bug.assigned_to === user?.id;

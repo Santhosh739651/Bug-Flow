@@ -23,7 +23,6 @@ import {
   ChevronRight,
   RefreshCw,
   FolderKanban,
-  Layers,
   ExternalLink,
 } from 'lucide-react';
 

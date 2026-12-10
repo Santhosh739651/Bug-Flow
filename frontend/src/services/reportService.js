@@ -22,7 +22,7 @@ export const reportService = {
     const blob = new Blob([response.data], { type: 'application/pdf' });
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
-    const safeName = reportType.replace(/\s+/g, '_').replace(/[\/\\]/g, '_');
+    const safeName = reportType.replace(/\s+/g, '_').replace(/[/\\]/g, '_');
     link.href = url;
     link.setAttribute('download', `BugFlow_${safeName}_Report.pdf`);
     document.body.appendChild(link);

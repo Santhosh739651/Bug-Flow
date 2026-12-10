@@ -2,12 +2,15 @@ import axios from 'axios';
 
 const getApiBaseUrl = () => {
   if (import.meta.env.VITE_API_BASE_URL) {
-    return import.meta.env.VITE_API_BASE_URL;
+    return import.meta.env.VITE_API_BASE_URL.replace(/\/+$/, '');
   }
   if (typeof window !== 'undefined' && window.location) {
     const { hostname } = window.location;
     if (hostname && hostname !== 'localhost' && hostname !== '127.0.0.1') {
-      return `http://${hostname}:8000`;
+      if (/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostname)) {
+        return `http://${hostname}:8000`;
+      }
+      console.warn('VITE_API_BASE_URL is not configured for production deployment.');
     }
   }
   return 'http://127.0.0.1:8000';

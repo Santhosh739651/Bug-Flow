@@ -1,6 +1,0 @@
-INFO:     Will watch for changes in these directories: ['C:\\Users\\santh\\OneDrive\\Desktop\\bugflow-python']
-INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
-INFO:     Started reloader process [4740] using WatchFiles
-INFO:     Started server process [30232]
-INFO:     Waiting for application startup.
-INFO:     Application startup complete.

@@ -63,6 +63,7 @@ class User(Base):
     username = Column(String(50), unique=True, nullable=False, index=True)
     email = Column(String(255), unique=True, nullable=False, index=True)
     hashed_password = Column(String(255), nullable=False)
+    github_username = Column(String(100), nullable=True, index=True)
 
     role = Column(
         SQLAlchemyEnum(
@@ -151,15 +152,19 @@ class Bug(Base):
     assigned_user = relationship("User", foreign_keys=[assigned_to], lazy="joined")
     sprint = relationship("Sprint", back_populates="bugs", lazy="joined")
     activities = relationship("BugActivity", backref="bug", cascade="all, delete-orphan", lazy="selectin")
-    comments = relationship("Comment", backref="bug", cascade="all, delete-orphan", lazy="selectin")
-    attachments = relationship("Attachment", backref="bug", cascade="all, delete-orphan", lazy="selectin")
+    comments = relationship("Comment", backref="bug", cascade="all, delete-orphan", lazy="select")
+    attachments = relationship("Attachment", backref="bug", cascade="all, delete-orphan", lazy="select")
     github_commits = relationship("GitHubCommit", backref="bug", cascade="all, delete-orphan", lazy="selectin")
-    github_pull_requests = relationship("GitHubPullRequest", backref="bug", lazy="selectin")
-    github_issue = relationship("GitHubIssueSync", back_populates="bug", uselist=False, lazy="selectin")
+    github_pull_requests = relationship("GitHubPullRequest", backref="bug", lazy="select")
+    github_issue = relationship("GitHubIssueSync", back_populates="bug", uselist=False, lazy="select")
 
     @property
     def assigned_to_username(self):
         return self.assigned_user.username if self.assigned_user else None
+
+    @property
+    def assigned_to_github_username(self):
+        return self.assigned_user.github_username if self.assigned_user else None
 
     @property
     def sprint_name(self):

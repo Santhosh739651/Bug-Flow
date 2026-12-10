@@ -10,7 +10,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, noload
 
 from app.models import Bug, BugActivity, Project, User, UserRole
 
@@ -39,13 +39,19 @@ def _parse_filter_dt(val: Optional[str], end_of_day: bool = False) -> Optional[d
     return dt
 
 
-def _get_configured_kloc(db: Session, project_name: Optional[str] = None) -> Optional[float]:
+def _get_configured_kloc(
+    db: Session,
+    project_name: Optional[str] = None,
+    projects: Optional[List[Project]] = None,
+) -> Optional[float]:
     """
     Returns real code size in KLOC only when explicitly configured on a Project record
     or via BUGFLOW_CODE_SIZE_KLOC environment variable. Returns None otherwise (displayed as N/A).
     """
+    project_rows = projects if projects is not None else db.query(Project).all()
     if project_name and project_name != "ALL":
-        proj = db.query(Project).filter(Project.name.ilike(project_name)).first()
+        target = project_name.lower()
+        proj = next((p for p in project_rows if (p.name or "").lower() == target), None)
         if proj and proj.code_size_kloc:
             try:
                 val = float(proj.code_size_kloc)
@@ -56,7 +62,7 @@ def _get_configured_kloc(db: Session, project_name: Optional[str] = None) -> Opt
     else:
         total_proj_kloc = 0.0
         has_proj_kloc = False
-        for proj in db.query(Project).all():
+        for proj in project_rows:
             if proj.code_size_kloc:
                 try:
                     val = float(proj.code_size_kloc)
@@ -105,12 +111,24 @@ def calculate_project_analytics(
 
     start_dt = _parse_filter_dt(start_date, end_of_day=False)
     end_dt = _parse_filter_dt(end_date, end_of_day=True)
-    if start_dt is not None:
-        query = query.filter(Bug.created_at >= start_dt)
-    if end_dt is not None:
-        query = query.filter(Bug.created_at <= end_dt)
 
-    bugs = query.all()
+    all_projects = db.query(Project).all()
+    bugs = query.options(noload(Bug.github_commits), noload(Bug.sprint), noload(Bug.assigned_user)).all()
+    if start_dt is not None or end_dt is not None:
+        date_filtered = []
+        for b in bugs:
+            b_dt = getattr(b, "created_at", None)
+            if not b_dt:
+                continue
+            if getattr(b_dt, "tzinfo", None) is None:
+                b_dt = b_dt.replace(tzinfo=timezone.utc)
+            if start_dt is not None and b_dt < start_dt:
+                continue
+            if end_dt is not None and b_dt > end_dt:
+                continue
+            date_filtered.append(b)
+        bugs = date_filtered
+
     total_issues = len(bugs)
     filtered_bug_ids = {b.id for b in bugs}
 
@@ -173,7 +191,7 @@ def calculate_project_analytics(
 
     # Include registered projects without matching defects when unfiltered
     if not (project_name and project_name != "ALL"):
-        for proj in db.query(Project).all():
+        for proj in all_projects:
             if proj.name not in module_groups:
                 _ = module_groups[proj.name]
 
@@ -213,7 +231,7 @@ def calculate_project_analytics(
         else None
     )
 
-    configured_kloc = _get_configured_kloc(db, project_name)
+    configured_kloc = _get_configured_kloc(db, project_name, projects=all_projects)
     defect_density_per_kloc: Optional[float] = (
         round(total_issues / configured_kloc, 2)
         if total_issues > 0 and configured_kloc
@@ -467,8 +485,8 @@ def calculate_project_analytics(
     # 8. Role & Project counts
     total_developers = sum(1 for u in all_users if _safe_str(u.role) == UserRole.DEVELOPER.value)
     total_testers = sum(1 for u in all_users if _safe_str(u.role) == UserRole.TESTER.value)
-    total_projects_db = db.query(Project).count()
-    all_distinct_modules = {getattr(b, "affected_module", None) or "General" for b in db.query(Bug).all()}
+    total_projects_db = len(all_projects)
+    all_distinct_modules = {row[0] or "General" for row in db.query(Bug.affected_module).distinct().all()}
     total_projects = max(total_projects_db, len(all_distinct_modules))
 
     return {

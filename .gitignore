@@ -1,0 +1,31 @@
+# Python & Virtual Environments
+venv/
+.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Environment & Secrets (NEVER commit secrets)
+.env
+.env.local
+.env.*.local
+frontend/.env
+frontend/.env.local
+frontend/.env.*.local
+*.key
+*.pem
+*.secret
+credentials.json
+
+# Frontend Dependencies, Build Artifacts & Vercel
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+.vercel
+
+# Logs & Runtime Uploads
+*.log
+uploads/*
+!uploads/.gitkeep

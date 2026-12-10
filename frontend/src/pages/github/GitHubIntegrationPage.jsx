@@ -10,25 +10,20 @@ import {
   GitPullRequest,
   RefreshCw,
   ExternalLink,
-  CheckCircle2,
   XCircle,
   Clock,
   Radio,
-  Star,
-  GitFork,
   AlertCircle,
   Settings,
   Activity,
-  Layers,
   Bug,
   Lock,
-  Link as LinkIcon,
   Search,
 } from 'lucide-react';
 
 export const GitHubIntegrationPage = () => {
   const { showToast } = useToast();
-  const { isAdmin, isManager } = useAuth();
+  const { user, isAdmin, isManager } = useAuth();
   const canManage = isAdmin || isManager;
 
   const [activeTab, setActiveTab] = useState('activity'); // 'activity' | 'commits' | 'pulls' | 'settings'
@@ -39,6 +34,9 @@ export const GitHubIntegrationPage = () => {
   const [commits, setCommits] = useState([]);
   const [pullRequests, setPullRequests] = useState([]);
   const [githubIssues, setGithubIssues] = useState([]);
+  const [developerMappings, setDeveloperMappings] = useState([]);
+  const [editingDevHandles, setEditingDevHandles] = useState({});
+  const [savingDevId, setSavingDevId] = useState(null);
   const [issuesError, setIssuesError] = useState(null);
   const [issuesRequiresAuth, setIssuesRequiresAuth] = useState(false);
   const [issuesStateFilter, setIssuesStateFilter] = useState('all');
@@ -47,23 +45,22 @@ export const GitHubIntegrationPage = () => {
   const [commitSearch, setCommitSearch] = useState('');
   const [prFilter, setPrFilter] = useState('all');
 
-  // Connection form state
+  // Connection form state (credentials stay exclusively in backend environment variables)
   const [repoName, setRepoName] = useState('');
   const [repoUrl, setRepoUrl] = useState('');
   const [defaultBranch, setDefaultBranch] = useState('main');
-  const [accessToken, setAccessToken] = useState('');
-  const [webhookSecret, setWebhookSecret] = useState('');
   const [savingConfig, setSavingConfig] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
-      const [statusRes, actRes, commRes, prRes, issuesRes] = await Promise.all([
+      const [statusRes, actRes, commRes, prRes, issuesRes, devsRes] = await Promise.all([
         githubService.getConnectionStatus().catch(() => null),
         githubService.getDevelopmentActivity().catch(() => []),
         githubService.getCommits().catch(() => []),
         githubService.getPullRequests().catch(() => []),
         githubService.getGitHubIssues({ state: 'all' }).catch(() => null),
+        githubService.getDeveloperMappings().catch(() => []),
       ]);
 
       setStatus(statusRes);
@@ -73,6 +70,13 @@ export const GitHubIntegrationPage = () => {
       setGithubIssues(Array.isArray(issuesRes?.issues) ? issuesRes.issues : []);
       setIssuesError(issuesRes?.error || null);
       setIssuesRequiresAuth(Boolean(issuesRes?.requires_auth));
+      const devList = Array.isArray(devsRes) ? devsRes : [];
+      setDeveloperMappings(devList);
+      const handlesMap = {};
+      devList.forEach((d) => {
+        handlesMap[d.id] = d.github_username || '';
+      });
+      setEditingDevHandles(handlesMap);
 
       if (statusRes) {
         setRepoName(statusRes.repo_name || '');
@@ -137,17 +141,27 @@ export const GitHubIntegrationPage = () => {
         repo_name: repoName.trim(),
         repo_url: repoUrl.trim() || undefined,
         default_branch: defaultBranch.trim() || 'main',
-        access_token: accessToken.trim() || undefined,
-        webhook_secret: webhookSecret.trim() || undefined,
       };
       await githubService.connectRepository(payload);
       showToast('GitHub repository connected successfully!', 'success');
-      setAccessToken('');
       await loadData();
     } catch (err) {
       showToast(err?.response?.data?.detail || err.message || 'Failed to connect repository', 'error');
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const handleSaveDevMapping = async (userId) => {
+    setSavingDevId(userId);
+    try {
+      const res = await githubService.updateDeveloperMapping(userId, editingDevHandles[userId] || '');
+      showToast(res.message || 'Developer GitHub username updated!', 'success');
+      await loadData();
+    } catch (err) {
+      showToast(err?.response?.data?.detail || err.message || 'Failed to save GitHub mapping', 'error');
+    } finally {
+      setSavingDevId(null);
     }
   };
 
@@ -437,6 +451,26 @@ export const GitHubIntegrationPage = () => {
         >
           <Bug size={16} />
           <span>GitHub Issues Sync ({githubIssues.length})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('developers')}
+          style={{
+            padding: '0.65rem 1.25rem',
+            fontWeight: 600,
+            fontSize: '0.875rem',
+            background: 'none',
+            border: 'none',
+            borderBottom: activeTab === 'developers' ? '3px solid #2563eb' : '3px solid transparent',
+            color: activeTab === 'developers' ? '#2563eb' : 'var(--text-secondary)',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+          }}
+        >
+          <GitBranch size={16} />
+          <span>Developer Mapping ({developerMappings.length})</span>
         </button>
 
         <button
@@ -1006,6 +1040,98 @@ export const GitHubIntegrationPage = () => {
         </div>
       )}
 
+      {/* TAB 3C: DEVELOPER GITHUB USERNAME MAPPING */}
+      {activeTab === 'developers' && (
+        <div className="card">
+          <div className="card-header" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div>
+              <h2 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                Developer GitHub Username Mapping
+              </h2>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                Map BugFlow developers to their GitHub accounts to display GitHub identities and assign synced GitHub issues
+              </span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {developerMappings.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
+                No developers found.
+              </div>
+            ) : (
+              developerMappings.map((dev) => {
+                const canEditThisDev = canManage || user?.id === dev.id;
+                return (
+                  <div
+                    key={dev.id}
+                    style={{
+                      padding: '0.85rem 1rem',
+                      borderRadius: '10px',
+                      backgroundColor: 'var(--bg-secondary)',
+                      border: '1px solid var(--border-color)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '1rem',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <strong style={{ color: 'var(--text-primary)', fontSize: '0.9rem' }}>@{dev.username}</strong>
+                        <span className="badge badge-priority-low" style={{ fontSize: '0.7rem' }}>{dev.role}</span>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                          {dev.assigned_bugs_count} assigned bug{dev.assigned_bugs_count === 1 ? '' : 's'}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                        {dev.github_username ? (
+                          <a
+                            href={dev.github_profile_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
+                          >
+                            <span>GitHub Identity: @{dev.github_username}</span>
+                            <ExternalLink size={11} />
+                          </a>
+                        ) : (
+                          <span>Not mapped to a GitHub username yet</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {canEditThisDev && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <input
+                          type="text"
+                          className="form-input"
+                          placeholder="GitHub username (e.g. Santhosh739651)"
+                          value={editingDevHandles[dev.id] ?? ''}
+                          onChange={(e) =>
+                            setEditingDevHandles((prev) => ({ ...prev, [dev.id]: e.target.value }))
+                          }
+                          style={{ width: '230px', fontSize: '0.8rem' }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={savingDevId === dev.id}
+                          onClick={() => handleSaveDevMapping(dev.id)}
+                        >
+                          {savingDevId === dev.id ? 'Saving...' : 'Save Mapping'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
       {/* TAB 4: REPOSITORY & WEBHOOK SETTINGS */}
       {activeTab === 'settings' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
@@ -1017,7 +1143,7 @@ export const GitHubIntegrationPage = () => {
                   GitHub Repository Connection Settings
                 </h2>
                 <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                  Configure your GitHub repository, branches, and secure authentication tokens
+                  Configure your GitHub repository and default branch (credentials are stored securely in backend environment variables)
                 </span>
               </div>
               {status?.is_connected && canManage && (
@@ -1068,35 +1194,29 @@ export const GitHubIntegrationPage = () => {
                 </div>
               </div>
 
-              <div className="grid-2" style={{ gap: '1rem', marginBottom: '1.25rem' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.35rem' }}>
-                    Personal Access Token (PAT) — Optional for Private Repos
-                  </label>
-                  <input
-                    type="password"
-                    placeholder={status?.has_token ? '•••••••••••••••• (Configured — leave blank to keep)' : 'ghp_... (Classic or Fine-grained)'}
-                    value={accessToken}
-                    onChange={(e) => setAccessToken(e.target.value)}
-                    style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
-                  />
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                    Tokens are never displayed or transmitted to the client.
+              <div
+                style={{
+                  padding: '0.9rem 1rem',
+                  marginBottom: '1.25rem',
+                  borderRadius: '8px',
+                  backgroundColor: 'var(--bg-secondary)',
+                  border: '1px solid var(--border-color)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.45rem',
+                  fontSize: '0.8rem',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  <Lock size={15} color={status?.has_token ? '#16a34a' : '#d97706'} />
+                  <span>
+                    Backend Credential Security Status:{' '}
+                    {status?.has_token ? 'GITHUB_TOKEN Active (Server-Side Only)' : 'GITHUB_TOKEN Not Configured'}
                   </span>
                 </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.35rem' }}>
-                    Webhook Secret (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Enter secret for HMAC SHA256 validation"
-                    value={webhookSecret}
-                    onChange={(e) => setWebhookSecret(e.target.value)}
-                    style={{ width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}
-                  />
-                </div>
+                <span style={{ color: 'var(--text-secondary)' }}>
+                  For security, GitHub access tokens and webhook secrets are stored strictly in backend environment variables (<code>GITHUB_TOKEN</code>, <code>GITHUB_WEBHOOK_SECRET</code>) in your local <code>.env</code> file (ignored by Git) and are never exposed to frontend code.
+                </span>
               </div>
 
               {canManage && (
