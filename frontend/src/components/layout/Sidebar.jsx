@@ -10,8 +10,6 @@ import {
   Users,
   UserCheck,
   LogOut,
-  ShieldCheck,
-  CheckCircle,
   BarChart3,
   Layers,
   GitBranch,
@@ -20,7 +18,7 @@ import {
 } from 'lucide-react';
 
 export const Sidebar = () => {
-  const { user, logout, isAdmin, isManager } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 

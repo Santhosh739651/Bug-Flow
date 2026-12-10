@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useTheme } from '../../context/ThemeContext';
 import reportService from '../../services/reportService';
@@ -26,13 +25,11 @@ import {
   RotateCw,
   AlertCircle,
   User,
-  Calendar,
   Layers,
   CheckCircle2,
   Clock,
   CircleDot,
   FileSpreadsheet,
-  TrendingUp,
 } from 'lucide-react';
 
 // Register Chart.js components
@@ -55,7 +52,6 @@ const REPORT_TYPES = [
 ];
 
 export const ReportsPage = () => {
-  const { user } = useAuth();
   const { showToast } = useToast();
   const { isDark } = useTheme();
 

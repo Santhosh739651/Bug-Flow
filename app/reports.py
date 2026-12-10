@@ -15,19 +15,18 @@ from reportlab.platypus import (
     Spacer,
     Table,
     TableStyle,
-    KeepTogether,
 )
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, noload
 
-from app.models import Bug, BugActivity, User, UserRole
+from app.models import Bug
 
 
 def build_report_data(db: Session, report_type: str = "Issue Summary Report") -> Dict[str, Any]:
     """
     Computes real-time reporting metrics directly from PostgreSQL database.
     """
-    bugs = db.query(Bug).all()
+    bugs = db.query(Bug).options(noload(Bug.github_commits), noload(Bug.sprint)).all()
     total_count = len(bugs)
 
     # Status counts

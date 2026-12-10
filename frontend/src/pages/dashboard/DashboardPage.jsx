@@ -43,7 +43,6 @@ import {
   CheckSquare,
   AlertOctagon,
   Users,
-  MessageSquare,
   PlusCircle,
   ArrowRight,
   TrendingUp,
@@ -145,32 +144,50 @@ export const DashboardPage = () => {
       setLoading(true);
       setError(null);
       try {
-        // Fetch stats from backend
-        const statsData = await bugService.getStats();
-        setStats(statsData);
+        const [
+          statsRes,
+          bugsRes,
+          devsRes,
+          sprintsRes,
+          analyticsRes,
+          projectsRes,
+          roleRes,
+        ] = await Promise.allSettled([
+          bugService.getStats(),
+          bugService.getBugs({ limit: 100 }),
+          bugService.getDevelopers(),
+          sprintService.getSprints(),
+          analyticsService.getProjectAnalytics(),
+          analyticsService.getProjects(),
+          user?.role ? dashboardService.getRoleDashboard(user.role) : Promise.resolve(null),
+        ]);
 
-        // Fetch recent bugs (limit 10 for recent list and distribution calculation)
-        const bugsData = await bugService.getBugs({ limit: 100 });
-        setRecentBugs(bugsData.slice(0, 10));
-
-        // Fetch registered developers for assignment
-        try {
-          const devList = await bugService.getDevelopers();
-          setDevelopers(devList);
-        } catch (e) {
-          console.warn('Developer list fetch error:', e.message);
+        if (statsRes.status === 'fulfilled') {
+          setStats(statsRes.value);
+        } else {
+          throw statsRes.reason;
         }
 
-        // Fetch sprints for sprint duration calculation
-        try {
-          const sprintList = await sprintService.getSprints();
+        const bugsData = bugsRes.status === 'fulfilled' ? bugsRes.value : [];
+        if (bugsRes.status !== 'fulfilled') {
+          throw bugsRes.reason;
+        }
+        setRecentBugs(bugsData.slice(0, 10));
+
+        if (devsRes.status === 'fulfilled') {
+          setDevelopers(devsRes.value);
+        } else {
+          console.warn('Developer list fetch error:', devsRes.reason?.message);
+        }
+
+        if (sprintsRes.status === 'fulfilled') {
           const map = {};
-          sprintList.forEach((s) => {
+          sprintsRes.value.forEach((s) => {
             map[s.id] = s;
           });
           setSprintsMap(map);
-        } catch (e) {
-          console.warn('Sprint list fetch error:', e.message);
+        } else {
+          console.warn('Sprint list fetch error:', sprintsRes.reason?.message);
         }
 
         // Calculate actual priority distribution from real records
@@ -182,26 +199,21 @@ export const DashboardPage = () => {
         });
         setPriorityDist(dist);
 
-        // Fetch Milestone 3 Project Analytics & Software Quality Metrics + Projects list
-        try {
-          const [analyticsData, projRes] = await Promise.all([
-            analyticsService.getProjectAnalytics(),
-            analyticsService.getProjects().catch(() => []),
-          ]);
-          setAnalytics(analyticsData);
-          setProjectsList(Array.isArray(projRes) ? projRes : []);
-        } catch (e) {
-          console.warn('Project analytics fetch error:', e.message);
+        if (analyticsRes.status === 'fulfilled') {
+          setAnalytics(analyticsRes.value);
+        } else {
+          console.warn('Project analytics fetch error:', analyticsRes.reason?.message);
         }
+        setProjectsList(
+          projectsRes.status === 'fulfilled' && Array.isArray(projectsRes.value)
+            ? projectsRes.value
+            : []
+        );
 
-        // Fetch role specific metrics if available
-        if (user?.role) {
-          try {
-            const roleMetrics = await dashboardService.getRoleDashboard(user.role);
-            setRoleData(roleMetrics);
-          } catch (e) {
-            console.warn('Role dashboard data optional fetch:', e.message);
-          }
+        if (user?.role && roleRes.status === 'fulfilled' && roleRes.value) {
+          setRoleData(roleRes.value);
+        } else if (user?.role && roleRes.status === 'rejected') {
+          console.warn('Role dashboard data optional fetch:', roleRes.reason?.message);
         }
       } catch (err) {
         console.error('Failed to load dashboard data:', err);
@@ -368,11 +380,6 @@ export const DashboardPage = () => {
       ...(analytics?.project_breakdown || []).map((p) => p.project_name),
     ])
   ).sort();
-
-  const getPercent = (count) => {
-    if (!totalBugs) return 0;
-    return Math.round((count / totalBugs) * 100);
-  };
 
   // Milestone 3: Chart B — Severity-wise Issues Bar Chart Configuration (real severity_breakdown)
   const severityCounts = analytics?.severity_breakdown || {};

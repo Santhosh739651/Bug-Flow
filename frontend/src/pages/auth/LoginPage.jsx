@@ -12,7 +12,6 @@ import {
   EyeOff,
   Shield,
   HelpCircle,
-  CheckCircle,
   X,
 } from 'lucide-react';
 import ThemeToggle from '../../components/common/ThemeToggle';

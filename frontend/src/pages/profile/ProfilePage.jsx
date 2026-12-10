@@ -4,13 +4,10 @@ import { useAuth } from '../../context/AuthContext';
 import RoleBadge from '../../components/common/RoleBadge';
 import dashboardService from '../../services/dashboardService';
 import {
-  User,
   Shield,
   Key,
   Clock,
   LogOut,
-  CheckCircle2,
-  AlertCircle,
   Terminal,
 } from 'lucide-react';
 

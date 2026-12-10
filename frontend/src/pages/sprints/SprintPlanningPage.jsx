@@ -12,22 +12,11 @@ import LoadingSpinner from '../../components/common/LoadingSpinner';
 import {
   FolderKanban,
   Plus,
-  Calendar,
-  CheckCircle2,
-  Clock,
   Layers,
   ListPlus,
   ArrowRight,
-  RotateCcw,
-  AlertCircle,
-  Eye,
-  Check,
   Columns3,
-  Sliders,
-  Sparkles,
-  ArrowRightCircle,
   ChevronRight,
-  FlaskConical,
 } from 'lucide-react';
 
 export const SprintPlanningPage = () => {

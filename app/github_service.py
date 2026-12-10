@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from typing import Optional, Dict, Any, List, Tuple
 import httpx
 from sqlalchemy.orm import Session
-from sqlalchemy import desc
 
 from app.models import (
     GitHubIntegration,
@@ -282,19 +281,6 @@ def fetch_remote_commits_with_status(
         }
 
 
-def fetch_remote_commits(
-    owner: str,
-    repo: str,
-    token: Optional[str] = None,
-    limit: int = 25,
-) -> List[Dict[str, Any]]:
-    """
-    Fetches real commits from GitHub API if reachable.
-    """
-    res = fetch_remote_commits_with_status(owner=owner, repo=repo, token=token, limit=limit)
-    return res["commits"]
-
-
 def fetch_remote_pull_requests_with_status(
     owner: str,
     repo: str,
@@ -351,19 +337,6 @@ def fetch_remote_pull_requests_with_status(
             "requires_auth": False,
             "status_code": 503,
         }
-
-
-def fetch_remote_pull_requests(
-    owner: str,
-    repo: str,
-    token: Optional[str] = None,
-    limit: int = 20,
-) -> List[Dict[str, Any]]:
-    """
-    Fetches pull requests from GitHub API if reachable.
-    """
-    res = fetch_remote_pull_requests_with_status(owner=owner, repo=repo, token=token, limit=limit)
-    return res["pull_requests"]
 
 
 def verify_github_signature(
@@ -528,7 +501,7 @@ def sync_repository_activity(
     """
     owner = integration.owner or "Santhosh739651"
     repo_name_only = integration.repo_name.split("/")[-1]
-    token = integration.access_token
+    token = _resolve_service_token(integration.access_token)
 
     # 1. Update repo metadata
     meta = fetch_repo_metadata(owner, repo_name_only, token)
@@ -1303,37 +1276,84 @@ def fetch_single_github_issue(
         return {"issue": None, "error": f"Unable to reach GitHub API: {e}", "requires_auth": False, "rate_limited": False}
 
 
+def _send_github_issue_write(
+    method: str,
+    url: str,
+    bug: Bug,
+    extra_payload: Optional[Dict[str, Any]],
+    owner: str,
+    repo: str,
+    token: Optional[str],
+    result_key: str,
+    success_statuses: Tuple[int, ...],
+    resource: str,
+) -> Dict[str, Any]:
+    resolved_token = _resolve_service_token(token)
+    if not resolved_token:
+        return {
+            result_key: False,
+            "issue": None,
+            "requires_auth": True,
+            "rate_limited": False,
+            "error": f"GitHub Personal Access Token (PAT) with 'repo' scope is required to {resource}.",
+        }
+
+    payload: Dict[str, Any] = {
+        "title": build_github_issue_title(bug),
+        "body": build_github_issue_body(bug),
+        "labels": build_github_issue_labels(bug),
+    }
+    if extra_payload:
+        payload.update(extra_payload)
+    gh_assignee = getattr(bug, "assigned_to_github_username", None)
+    if gh_assignee and str(gh_assignee).strip():
+        payload["assignees"] = [str(gh_assignee).strip().lstrip("@")]
+
+    try:
+        with httpx.Client(timeout=8.0, follow_redirects=True) as client:
+            sender = getattr(client, method)
+            resp = sender(url, headers=get_github_headers(resolved_token), json=payload)
+            if resp.status_code == 422 and "assignees" in payload:
+                payload.pop("assignees", None)
+                resp = sender(url, headers=get_github_headers(resolved_token), json=payload)
+            if resp.status_code in success_statuses:
+                return {
+                    result_key: True,
+                    "issue": _parse_github_issue_payload(resp.json()),
+                    "error": None,
+                    "requires_auth": False,
+                    "rate_limited": False,
+                }
+            err_info = _build_github_api_error(resp, owner, repo, resolved_token, resource)
+            return {result_key: False, "issue": None, **err_info}
+    except Exception as e:
+        return {
+            result_key: False,
+            "issue": None,
+            "requires_auth": False,
+            "rate_limited": False,
+            "error": f"GitHub API error: {e}",
+        }
+
+
 def create_remote_github_issue(
     owner: str,
     repo: str,
     bug: Bug,
     token: Optional[str],
 ) -> Dict[str, Any]:
-    resolved_token = _resolve_service_token(token)
-    if not resolved_token:
-        return {
-            "created": False,
-            "issue": None,
-            "requires_auth": True,
-            "rate_limited": False,
-            "error": "GitHub Personal Access Token (PAT) with 'repo' scope is required to create GitHub issues.",
-        }
-
-    url = f"https://api.github.com/repos/{owner}/{repo}/issues"
-    payload = {
-        "title": build_github_issue_title(bug),
-        "body": build_github_issue_body(bug),
-        "labels": build_github_issue_labels(bug),
-    }
-    try:
-        with httpx.Client(timeout=8.0, follow_redirects=True) as client:
-            resp = client.post(url, headers=get_github_headers(resolved_token), json=payload)
-            if resp.status_code in (200, 201):
-                return {"created": True, "issue": _parse_github_issue_payload(resp.json()), "error": None, "requires_auth": False, "rate_limited": False}
-            err_info = _build_github_api_error(resp, owner, repo, resolved_token, "create GitHub issue")
-            return {"created": False, "issue": None, **err_info}
-    except Exception as e:
-        return {"created": False, "issue": None, "requires_auth": False, "rate_limited": False, "error": f"GitHub API error: {e}"}
+    return _send_github_issue_write(
+        method="post",
+        url=f"https://api.github.com/repos/{owner}/{repo}/issues",
+        bug=bug,
+        extra_payload=None,
+        owner=owner,
+        repo=repo,
+        token=token,
+        result_key="created",
+        success_statuses=(200, 201),
+        resource="create GitHub issue",
+    )
 
 
 def update_remote_github_issue(
@@ -1343,37 +1363,24 @@ def update_remote_github_issue(
     bug: Bug,
     token: Optional[str],
 ) -> Dict[str, Any]:
-    resolved_token = _resolve_service_token(token)
-    if not resolved_token:
-        return {
-            "updated": False,
-            "issue": None,
-            "requires_auth": True,
-            "rate_limited": False,
-            "error": "GitHub Personal Access Token (PAT) with 'repo' scope is required to update GitHub issues.",
-        }
-
     status_val = _enum_str(bug.status, "Open")
     gh_state, gh_reason = map_bugflow_status_to_github_state(status_val)
-    url = f"https://api.github.com/repos/{owner}/{repo}/issues/{issue_number}"
-    payload: Dict[str, Any] = {
-        "title": build_github_issue_title(bug),
-        "body": build_github_issue_body(bug),
-        "state": gh_state,
-        "labels": build_github_issue_labels(bug),
-    }
+    extra: Dict[str, Any] = {"state": gh_state}
     if gh_state == "closed":
-        payload["state_reason"] = gh_reason
+        extra["state_reason"] = gh_reason
 
-    try:
-        with httpx.Client(timeout=8.0, follow_redirects=True) as client:
-            resp = client.patch(url, headers=get_github_headers(resolved_token), json=payload)
-            if resp.status_code == 200:
-                return {"updated": True, "issue": _parse_github_issue_payload(resp.json()), "error": None, "requires_auth": False, "rate_limited": False}
-            err_info = _build_github_api_error(resp, owner, repo, resolved_token, f"update GitHub issue #{issue_number}")
-            return {"updated": False, "issue": None, **err_info}
-    except Exception as e:
-        return {"updated": False, "issue": None, "requires_auth": False, "rate_limited": False, "error": f"GitHub API error: {e}"}
+    return _send_github_issue_write(
+        method="patch",
+        url=f"https://api.github.com/repos/{owner}/{repo}/issues/{issue_number}",
+        bug=bug,
+        extra_payload=extra,
+        owner=owner,
+        repo=repo,
+        token=token,
+        result_key="updated",
+        success_statuses=(200,),
+        resource=f"update GitHub issue #{issue_number}",
+    )
 
 
 def upsert_github_issue_sync_record(
@@ -1446,6 +1453,28 @@ def _record_bug_sync_failure(db: Session, bug: Bug, status_str: str, message: st
     db.commit()
 
 
+def _handle_issue_sync_error(
+    db: Session,
+    bug: Bug,
+    res: Dict[str, Any],
+    fallback_msg: str,
+) -> Dict[str, Any]:
+    st = (
+        "rate_limited"
+        if res.get("rate_limited")
+        else ("auth_required" if res.get("requires_auth") else "failed")
+    )
+    err_msg = res.get("error") or fallback_msg
+    _record_bug_sync_failure(db, bug, st, err_msg)
+    return {
+        "synced": False,
+        "status": st,
+        "requires_auth": res.get("requires_auth", False),
+        "rate_limited": res.get("rate_limited", False),
+        "message": err_msg,
+    }
+
+
 def sync_bug_to_github_issue(
     db: Session,
     bug: Bug,
@@ -1476,19 +1505,7 @@ def sync_bug_to_github_issue(
         if existing_remote_issues is None:
             remote_list_res = fetch_remote_github_issues_with_status(owner, repo_clean, token, state="all", limit=100)
             if remote_list_res.get("error"):
-                st = (
-                    "rate_limited"
-                    if remote_list_res.get("rate_limited")
-                    else ("auth_required" if remote_list_res.get("requires_auth") else "failed")
-                )
-                _record_bug_sync_failure(db, bug, st, remote_list_res["error"])
-                return {
-                    "synced": False,
-                    "status": st,
-                    "requires_auth": remote_list_res.get("requires_auth", False),
-                    "rate_limited": remote_list_res.get("rate_limited", False),
-                    "message": remote_list_res["error"],
-                }
+                return _handle_issue_sync_error(db, bug, remote_list_res, "Failed to list GitHub Issues.")
             existing_remote_issues = remote_list_res.get("issues", [])
 
         for r_issue in existing_remote_issues:
@@ -1499,20 +1516,7 @@ def sync_bug_to_github_issue(
     if linked_num:
         upd_res = update_remote_github_issue(owner, repo_clean, linked_num, bug, token)
         if not upd_res.get("updated"):
-            st = (
-                "rate_limited"
-                if upd_res.get("rate_limited")
-                else ("auth_required" if upd_res.get("requires_auth") else "failed")
-            )
-            err_msg = upd_res.get("error") or "Failed to update GitHub Issue."
-            _record_bug_sync_failure(db, bug, st, err_msg)
-            return {
-                "synced": False,
-                "status": st,
-                "requires_auth": upd_res.get("requires_auth", False),
-                "rate_limited": upd_res.get("rate_limited", False),
-                "message": err_msg,
-            }
+            return _handle_issue_sync_error(db, bug, upd_res, "Failed to update GitHub Issue.")
         gh_issue = upd_res["issue"]
         upsert_github_issue_sync_record(db, bug, gh_issue, sync_source="bugflow")
         db.commit()
@@ -1529,20 +1533,7 @@ def sync_bug_to_github_issue(
     # Create new GitHub issue
     create_res = create_remote_github_issue(owner, repo_clean, bug, token)
     if not create_res.get("created"):
-        st = (
-            "rate_limited"
-            if create_res.get("rate_limited")
-            else ("auth_required" if create_res.get("requires_auth") else "failed")
-        )
-        err_msg = create_res.get("error") or "Failed to create GitHub Issue."
-        _record_bug_sync_failure(db, bug, st, err_msg)
-        return {
-            "synced": False,
-            "status": st,
-            "requires_auth": create_res.get("requires_auth", False),
-            "rate_limited": create_res.get("rate_limited", False),
-            "message": err_msg,
-        }
+        return _handle_issue_sync_error(db, bug, create_res, "Failed to create GitHub Issue.")
 
     gh_issue = create_res["issue"]
     upsert_github_issue_sync_record(db, bug, gh_issue, sync_source="bugflow")
@@ -1845,3 +1836,47 @@ def process_github_issue_webhook_event(
         "github_issue_number": gh_num,
         "changes": change_notes,
     }
+
+
+def fetch_remote_branches_with_status(
+    owner: str,
+    repo: str,
+    token: Optional[str] = None,
+    limit: int = 100,
+) -> Dict[str, Any]:
+    """
+    Fetches branches from the connected GitHub repository via GitHub REST API.
+    """
+    resolved_token = _resolve_service_token(token)
+    url = f"https://api.github.com/repos/{owner}/{repo}/branches?per_page={limit}"
+    try:
+        with httpx.Client(timeout=8.0, follow_redirects=True) as client:
+            resp = client.get(url, headers=get_github_headers(resolved_token))
+            if resp.status_code == 200:
+                branches = []
+                for item in resp.json():
+                    name = item.get("name")
+                    if not name:
+                        continue
+                    commit_obj = item.get("commit") or {}
+                    branches.append({
+                        "name": name,
+                        "sha": commit_obj.get("sha"),
+                        "protected": bool(item.get("protected", False)),
+                        "branch_url": f"https://github.com/{owner}/{repo}/tree/{name}",
+                    })
+                return {
+                    "branches": branches,
+                    "error": None,
+                    "requires_auth": False,
+                    "rate_limited": False,
+                }
+            err_info = _build_github_api_error(resp, owner, repo, resolved_token, "branches")
+            return {"branches": [], **err_info}
+    except Exception as exc:
+        return {
+            "branches": [],
+            "error": f"Unable to reach GitHub API: {exc}",
+            "requires_auth": False,
+            "rate_limited": False,
+        }

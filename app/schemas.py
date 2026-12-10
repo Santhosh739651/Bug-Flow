@@ -64,6 +64,11 @@ class UserResponse(BaseModel):
     username: str
     email: EmailStr
     role: UserRole
+    github_username: Optional[str] = None
+
+
+class DeveloperGitHubMappingUpdate(BaseModel):
+    github_username: Optional[str] = Field(default=None, max_length=100)
 
 
 class SprintCreate(BaseModel):
@@ -124,6 +129,7 @@ class BugResponse(BaseModel):
     business_impact: Optional[str] = "Moderate"
     assigned_to: Optional[int] = None
     assigned_to_username: Optional[str] = None
+    assigned_to_github_username: Optional[str] = None
     sprint_id: Optional[int] = None
     sprint_name: Optional[str] = None
     sprint_end_date: Optional[datetime] = None

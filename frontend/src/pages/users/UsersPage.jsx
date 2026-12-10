@@ -6,13 +6,10 @@ import LoadingSpinner from '../../components/common/LoadingSpinner';
 import {
   Users,
   Shield,
-  KeyRound,
   CheckCircle2,
   XCircle,
   Info,
   UserCheck,
-  Code2,
-  AlertTriangle,
 } from 'lucide-react';
 
 export const UsersPage = () => {

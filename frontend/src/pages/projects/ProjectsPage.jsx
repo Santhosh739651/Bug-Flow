@@ -14,7 +14,6 @@ import {
   ExternalLink,
   Bug,
   GitBranch,
-  GitCommit,
   Play,
   Clock,
   ShieldCheck,

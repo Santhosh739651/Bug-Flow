@@ -1,7 +1,11 @@
 import hashlib
 import json
 import os
+import re
 import shutil
+from dotenv import load_dotenv
+
+load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"))
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
@@ -26,7 +30,7 @@ from pydantic import BaseModel
 from pwdlib import PasswordHash
 from sqlalchemy import func, text
 from sqlalchemy.exc import SQLAlchemyError, IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, noload
 
 from app.database import engine, Base, SessionLocal
 from app.models import (
@@ -63,6 +67,7 @@ from app.schemas import (
     BugSeverityUpdate,
     ProjectCreate,
     ProjectResponse,
+    DeveloperGitHubMappingUpdate,
     CommentCreate,
     CommentResponse,
     BugActivityResponse,
@@ -86,9 +91,7 @@ from app.schemas import (
 from app.github_service import (
     parse_repo_identifier,
     fetch_repo_metadata,
-    fetch_remote_commits,
     fetch_remote_commits_with_status,
-    fetch_remote_pull_requests,
     fetch_remote_pull_requests_with_status,
     extract_bug_ids_from_message,
     verify_github_signature,
@@ -108,6 +111,8 @@ from app.github_service import (
     sync_all_bugs_with_github,
     process_github_issue_webhook_event,
     upsert_github_issue_sync_record,
+    fetch_remote_branches_with_status,
+    strip_bugflow_metadata_from_body,
 )
 
 Base.metadata.create_all(bind=engine)
@@ -116,6 +121,13 @@ with engine.begin() as _conn:
     _conn.execute(text("ALTER TABLE bugs ADD COLUMN IF NOT EXISTS github_issue_url VARCHAR(500);"))
     _conn.execute(text("ALTER TABLE bugs ADD COLUMN IF NOT EXISTS github_sync_status VARCHAR(40);"))
     _conn.execute(text("ALTER TABLE bugs ADD COLUMN IF NOT EXISTS github_sync_message TEXT;"))
+    _conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS github_username VARCHAR(100);"))
+    _conn.execute(text("CREATE INDEX IF NOT EXISTS idx_bugs_status ON bugs (status);"))
+    _conn.execute(text("CREATE INDEX IF NOT EXISTS idx_bugs_assigned_to ON bugs (assigned_to);"))
+    _conn.execute(text("CREATE INDEX IF NOT EXISTS idx_bugs_sprint_id ON bugs (sprint_id);"))
+    _conn.execute(text("CREATE INDEX IF NOT EXISTS idx_bugs_affected_module ON bugs (affected_module);"))
+    _conn.execute(text("CREATE INDEX IF NOT EXISTS idx_bug_activities_bug_id ON bug_activities (bug_id);"))
+    _conn.execute(text("CREATE INDEX IF NOT EXISTS idx_bug_activities_created_at ON bug_activities (created_at);"))
 
 
 def _seed_default_projects_if_empty():
@@ -165,22 +177,74 @@ UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
+ENVIRONMENT = os.getenv("ENVIRONMENT", "development").strip().lower()
+_IS_PRODUCTION = ENVIRONMENT == "production" or bool(os.getenv("RENDER"))
+
+
+def _build_cors_config():
+    origins = []
+    for raw in (os.getenv("ALLOWED_ORIGINS", ""), os.getenv("FRONTEND_URL", "")):
+        for item in raw.split(","):
+            cleaned = item.strip().rstrip("/")
+            if cleaned and cleaned not in origins:
+                origins.append(cleaned)
+
+    if not _IS_PRODUCTION:
+        for dev_origin in (
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:5174",
+            "http://127.0.0.1:5174",
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+        ):
+            if dev_origin not in origins:
+                origins.append(dev_origin)
+        origin_regex = os.getenv(
+            "ALLOWED_ORIGIN_REGEX",
+            r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$",
+        )
+    else:
+        origin_regex = os.getenv("ALLOWED_ORIGIN_REGEX") or None
+
+    return origins, origin_regex
+
+
+_CORS_ORIGINS, _CORS_ORIGIN_REGEX = _build_cors_config()
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://192.168.7.11:5173",
-    ],
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$",
+    allow_origins=_CORS_ORIGINS,
+    allow_origin_regex=_CORS_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-SECRET_KEY = os.getenv("JWT_SECRET_KEY", "replace-this-with-a-secure-random-secret")
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("X-XSS-Protection", "1; mode=block")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    return response
+
+
+SECRET_KEY = os.getenv("JWT_SECRET_KEY", "").strip()
+_INSECURE_JWT_PLACEHOLDERS = {
+    "",
+    "replace-this-with-a-secure-random-secret",
+    "change-this-to-a-strong-random-secret",
+    "replace-with-a-strong-random-64-char-hex-secret",
+}
+if SECRET_KEY in _INSECURE_JWT_PLACEHOLDERS:
+    raise RuntimeError(
+        "JWT_SECRET_KEY environment variable is required and must not use a default placeholder."
+    )
+if _IS_PRODUCTION and len(SECRET_KEY) < 32:
+    raise RuntimeError("JWT_SECRET_KEY must be at least 32 characters long in production.")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 
@@ -487,35 +551,17 @@ def get_bug_statistics(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    total_bugs = db.query(Bug).count()
-
-    open_bugs = db.query(Bug).filter(
-        Bug.status == BugStatus.OPEN.value
-    ).count()
-
-    in_progress_bugs = db.query(Bug).filter(
-        Bug.status == BugStatus.IN_PROGRESS.value
-    ).count()
-
-    testing_bugs = db.query(Bug).filter(
-        Bug.status == BugStatus.TESTING.value
-    ).count()
-
-    resolved_bugs = db.query(Bug).filter(
-        Bug.status == BugStatus.RESOLVED.value
-    ).count()
-
-    closed_bugs = db.query(Bug).filter(
-        Bug.status == BugStatus.CLOSED.value
-    ).count()
+    rows = db.query(Bug.status, func.count(Bug.id)).group_by(Bug.status).all()
+    counts = {str(status_val): int(cnt) for status_val, cnt in rows if status_val is not None}
+    total_bugs = sum(counts.values())
 
     return {
         "total_bugs": total_bugs,
-        "open": open_bugs,
-        "in_progress": in_progress_bugs,
-        "testing": testing_bugs,
-        "resolved": resolved_bugs,
-        "closed": closed_bugs,
+        "open": counts.get(BugStatus.OPEN.value, 0),
+        "in_progress": counts.get(BugStatus.IN_PROGRESS.value, 0),
+        "testing": counts.get(BugStatus.TESTING.value, 0),
+        "resolved": counts.get(BugStatus.RESOLVED.value, 0),
+        "closed": counts.get(BugStatus.CLOSED.value, 0),
     }
 
 
@@ -578,23 +624,39 @@ def get_bugs(
     if assigned_to is not None and assigned_to > 0:
         query = query.filter(Bug.assigned_to == assigned_to)
 
+    s_dt = None
     if start_date and start_date.strip():
         try:
             s_dt = datetime.strptime(start_date.strip()[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
-            query = query.filter(Bug.created_at >= s_dt)
         except ValueError:
             pass
 
+    e_dt = None
     if end_date and end_date.strip():
         try:
             e_dt = datetime.strptime(end_date.strip()[:10], "%Y-%m-%d").replace(
                 hour=23, minute=59, second=59, microsecond=999999, tzinfo=timezone.utc
             )
-            query = query.filter(Bug.created_at <= e_dt)
         except ValueError:
             pass
 
-    return query.order_by(Bug.id.desc()).offset(skip).limit(limit).all()
+    if s_dt is None and e_dt is None:
+        return query.order_by(Bug.id.desc()).offset(skip).limit(limit).all()
+
+    all_matching = query.order_by(Bug.id.desc()).all()
+    filtered = []
+    for bug in all_matching:
+        created = bug.created_at
+        if created is None:
+            continue
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        if s_dt and created < s_dt:
+            continue
+        if e_dt and created > e_dt:
+            continue
+        filtered.append(bug)
+    return filtered[skip : skip + limit]
 
 
 @app.get("/developers", response_model=List[UserResponse])
@@ -1206,7 +1268,10 @@ def download_attachment(
         raise HTTPException(status_code=404, detail="Attachment not found")
 
     filename = os.path.basename(attachment.file_path)
-    disk_path = os.path.join(UPLOAD_DIR, filename)
+    upload_root = os.path.abspath(UPLOAD_DIR)
+    disk_path = os.path.abspath(os.path.join(upload_root, filename))
+    if not disk_path.startswith(upload_root + os.sep):
+        raise HTTPException(status_code=403, detail="Invalid attachment file path")
 
     if not os.path.exists(disk_path):
         raise HTTPException(status_code=404, detail="File on disk not found")
@@ -1309,8 +1374,15 @@ def get_sprints(
     current_user: User = Depends(get_current_user),
 ):
     sprints = db.query(Sprint).order_by(Sprint.start_date.desc()).all()
+    count_rows = (
+        db.query(Bug.sprint_id, func.count(Bug.id))
+        .filter(Bug.sprint_id.isnot(None))
+        .group_by(Bug.sprint_id)
+        .all()
+    )
+    sprint_counts = {int(sid): int(cnt) for sid, cnt in count_rows}
     for s in sprints:
-        s.issue_count = db.query(Bug).filter(Bug.sprint_id == s.id).count()
+        s.issue_count = sprint_counts.get(s.id, 0)
     return sprints
 
 
@@ -1632,7 +1704,16 @@ def get_project_wise_issues(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    bugs = db.query(Bug).order_by(Bug.id.asc()).all()
+    bugs = (
+        db.query(Bug)
+        .options(
+            noload(Bug.activities),
+            noload(Bug.github_commits),
+            noload(Bug.sprint),
+        )
+        .order_by(Bug.id.asc())
+        .all()
+    )
 
     # Group by affected module as sub-projects / modules
     modules_map = {}
@@ -1862,10 +1943,15 @@ def connect_github_repository(
         owner = "Santhosh739651"
     repo_url = config.repo_url or f"https://github.com/{owner}/{repo_name_clean}"
 
-    # Validate repository via GitHub API
-    meta = fetch_repo_metadata(owner, repo_name_clean, config.access_token)
-
+    # Validate repository via GitHub API using backend env var fallback
     integration = db.query(GitHubIntegration).first()
+    effective_token = (
+        config.access_token.strip()
+        if config.access_token and config.access_token.strip()
+        else _resolve_github_token(integration)
+    )
+    meta = fetch_repo_metadata(owner, repo_name_clean, effective_token)
+
     if not integration:
         integration = GitHubIntegration(
             repo_name=f"{owner}/{repo_name_clean}",
@@ -2038,7 +2124,7 @@ def get_remote_github_commits(
     remote_res = fetch_remote_commits_with_status(
         owner=owner,
         repo=repo_clean,
-        token=integration.access_token,
+        token=_resolve_github_token(integration),
         branch=branch,
         limit=limit,
     )
@@ -2127,7 +2213,7 @@ def get_remote_github_pull_requests(
     remote_res = fetch_remote_pull_requests_with_status(
         owner=owner,
         repo=repo_clean,
-        token=integration.access_token,
+        token=_resolve_github_token(integration),
         state="all",
         limit=limit,
     )
@@ -2435,7 +2521,7 @@ def auto_link_bug_commits_from_github(
     remote_res = fetch_remote_commits_with_status(
         owner=owner,
         repo=repo_clean,
-        token=integration.access_token,
+        token=_resolve_github_token(integration),
         branch=branch,
         limit=50,
     )
@@ -2823,19 +2909,7 @@ def unlink_bug_pull_request_endpoint(
         raise HTTPException(status_code=404, detail="Pull Request link not found")
 
     pr_num = pr.pr_number
-    # Check if another row for this PR exists; if not, keep as unlinked repo PR or delete cleanly
-    other_pr = (
-        db.query(GitHubPullRequest)
-        .filter(
-            GitHubPullRequest.pr_number == pr_num,
-            GitHubPullRequest.id != pr.id,
-        )
-        .first()
-    )
-    if other_pr:
-        db.delete(pr)
-    else:
-        db.delete(pr)
+    db.delete(pr)
 
     record_bug_activity(
         db,
@@ -2849,8 +2923,6 @@ def unlink_bug_pull_request_endpoint(
 
 
 def _serialize_github_issue_record(rec: GitHubIssueSync) -> dict:
-    from app.github_service import strip_bugflow_metadata_from_body
-
     labels = []
     if rec.labels_json:
         try:
@@ -3161,6 +3233,156 @@ def sync_single_bug_github_issue(
     }
 
 
+@app.get("/github/developers/mapping")
+def get_developer_github_mappings(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Lists BugFlow developers (and technical leads) with their mapped GitHub usernames.
+    """
+    users = (
+        db.query(User)
+        .filter(User.role.in_([UserRole.DEVELOPER, UserRole.ADMIN, UserRole.PROJECT_MANAGER]))
+        .order_by(User.id.asc())
+        .all()
+    )
+    assigned_counts = dict(
+        db.query(Bug.assigned_to, func.count(Bug.id))
+        .filter(Bug.assigned_to.isnot(None))
+        .group_by(Bug.assigned_to)
+        .all()
+    )
+    return [
+        {
+            "id": u.id,
+            "username": u.username,
+            "email": u.email,
+            "role": u.role.value if hasattr(u.role, "value") else str(u.role),
+            "github_username": u.github_username,
+            "github_profile_url": f"https://github.com/{u.github_username}" if u.github_username else None,
+            "assigned_bugs_count": assigned_counts.get(u.id, 0),
+        }
+        for u in users
+    ]
+
+
+@app.put("/github/developers/{user_id}/mapping")
+def update_developer_github_mapping(
+    user_id: int,
+    payload: DeveloperGitHubMappingUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Maps a BugFlow developer to their GitHub username.
+    Admin/Project Manager can map any developer; a developer can map their own username.
+    """
+    role_val = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+    if role_val not in ("Admin", "Project Manager") and current_user.id != user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Only Admin, Project Manager, or the user themselves can update GitHub username mapping",
+        )
+
+    target_user = db.query(User).filter(User.id == user_id).first()
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    cleaned_handle = payload.github_username.strip().lstrip("@") if payload.github_username else None
+    if cleaned_handle == "":
+        cleaned_handle = None
+
+    target_user.github_username = cleaned_handle
+    db.commit()
+    db.refresh(target_user)
+    return {
+        "id": target_user.id,
+        "username": target_user.username,
+        "role": target_user.role.value if hasattr(target_user.role, "value") else str(target_user.role),
+        "github_username": target_user.github_username,
+        "github_profile_url": f"https://github.com/{target_user.github_username}" if target_user.github_username else None,
+        "message": (
+            f"Mapped '{target_user.username}' to GitHub '@{target_user.github_username}'."
+            if target_user.github_username
+            else f"Cleared GitHub username mapping for '{target_user.username}'."
+        ),
+    }
+
+
+@app.get("/github/bugs/{bug_id}/branches")
+def get_bug_associated_branches(
+    bug_id: int,
+    include_remote: bool = Query(default=True),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Returns distinct Git branches associated with a BugFlow bug via linked commits,
+    linked Pull Requests, and matching GitHub repository branch names.
+    """
+    bug = db.query(Bug).filter(Bug.id == bug_id).first()
+    if not bug:
+        raise HTTPException(status_code=404, detail="Bug not found")
+
+    integration = db.query(GitHubIntegration).first()
+    owner = (integration.owner if integration and integration.owner else "Santhosh739651")
+    repo_name = integration.repo_name if integration else "Santhosh739651/Bug-Flow"
+    repo_clean = repo_name.split("/")[-1]
+    base_url = (integration.repo_url if integration and integration.repo_url else f"https://github.com/{owner}/{repo_clean}").rstrip("/")
+
+    branches_map = {}
+
+    def _add_branch(branch_name: Optional[str], source: str, sha: Optional[str] = None):
+        if not branch_name or not str(branch_name).strip():
+            return
+        bname = str(branch_name).strip()
+        if bname not in branches_map:
+            branches_map[bname] = {
+                "name": bname,
+                "branch_url": f"{base_url}/tree/{bname}",
+                "sources": [],
+                "latest_sha": sha,
+            }
+        if source not in branches_map[bname]["sources"]:
+            branches_map[bname]["sources"].append(source)
+        if sha and not branches_map[bname]["latest_sha"]:
+            branches_map[bname]["latest_sha"] = sha
+
+    commits = db.query(GitHubCommit).filter(GitHubCommit.bug_id == bug_id).all()
+    for c in commits:
+        _add_branch(c.branch, "commit", c.commit_hash)
+
+    prs = db.query(GitHubPullRequest).filter(GitHubPullRequest.bug_id == bug_id).all()
+    for p in prs:
+        _add_branch(p.source_branch, f"pr_head:#{p.pr_number}")
+        _add_branch(p.target_branch, f"pr_base:#{p.pr_number}")
+
+    remote_error = None
+    requires_auth = False
+    if include_remote and integration and integration.is_active:
+        remote_res = fetch_remote_branches_with_status(
+            owner=owner,
+            repo=repo_clean,
+            token=_resolve_github_token(integration),
+        )
+        remote_error = remote_res.get("error")
+        requires_auth = remote_res.get("requires_auth", False)
+        for rb in remote_res.get("branches", []):
+            bname = rb.get("name", "")
+            matched_ids = extract_bug_ids_from_message(bname)
+            if bug_id in matched_ids or re.search(rf"(?:bug|issue|fix|feat)[-_/#]*0*{bug_id}(?:\D|$)", bname, re.IGNORECASE):
+                _add_branch(bname, "github_branch", rb.get("sha"))
+
+    return {
+        "bug_id": bug_id,
+        "repository": repo_name,
+        "branches": list(branches_map.values()),
+        "error": remote_error,
+        "requires_auth": requires_auth,
+    }
+
+
 @app.get("/github/activity", response_model=List[GitHubActivityResponse])
 def get_github_development_activity(
     limit: int = Query(default=50, ge=1, le=100),
@@ -3284,16 +3506,23 @@ async def github_webhook_endpoint(
         action = payload.get("action", "opened")
         pr_num = pr_data.get("number")
         if pr_num:
-            pr_state = "merged" if pr_data.get("merged") else pr_data.get("state", "open")
+            is_merged = bool(pr_data.get("merged"))
+            pr_state = "merged" if is_merged else pr_data.get("state", "open")
             pr_title = pr_data.get("title", f"Pull Request #{pr_num}")
+            pr_body = pr_data.get("body") or ""
             pr_user = pr_data.get("user", {}).get("login", "Developer")
             pr_avatar = pr_data.get("user", {}).get("avatar_url")
             pr_url = pr_data.get("html_url")
             head_branch = pr_data.get("head", {}).get("ref")
             base_branch = pr_data.get("base", {}).get("ref", "main")
+            now_utc = datetime.now(timezone.utc)
 
-            bug_match = re.search(r"#(\d+)", pr_title)
-            bug_id = int(bug_match.group(1)) if bug_match else None
+            candidate_ids = extract_bug_ids_from_message(f"{pr_title} {pr_body} {head_branch or ''}")
+            bug_id = None
+            for cid in candidate_ids:
+                if db.query(Bug.id).filter(Bug.id == cid).first():
+                    bug_id = cid
+                    break
 
             existing_pr = db.query(GitHubPullRequest).filter(GitHubPullRequest.pr_number == pr_num).first()
             if not existing_pr:
@@ -3307,22 +3536,49 @@ async def github_webhook_endpoint(
                     target_branch=base_branch,
                     pr_url=pr_url,
                     bug_id=bug_id,
+                    merged_at=now_utc if is_merged else None,
+                    closed_at=now_utc if pr_state in ("merged", "closed") else None,
                 )
                 db.add(existing_pr)
             else:
                 existing_pr.state = pr_state
                 existing_pr.title = pr_title
+                if head_branch:
+                    existing_pr.source_branch = head_branch
+                if base_branch:
+                    existing_pr.target_branch = base_branch
                 if bug_id:
                     existing_pr.bug_id = bug_id
+                if is_merged and not existing_pr.merged_at:
+                    existing_pr.merged_at = now_utc
+                if pr_state in ("merged", "closed") and not existing_pr.closed_at:
+                    existing_pr.closed_at = now_utc
+
+            linked_bug_id = bug_id or existing_pr.bug_id
+            if linked_bug_id:
+                db.add(
+                    BugActivity(
+                        bug_id=linked_bug_id,
+                        user_id=None,
+                        action="GITHUB_PR",
+                        details=f"GitHub PR #{pr_num} {pr_state} ({head_branch or '?'} -> {base_branch}): {pr_title[:100]}",
+                    )
+                )
+                linked_results.append({
+                    "type": "pull_request",
+                    "bug_id": linked_bug_id,
+                    "pr_number": pr_num,
+                    "state": pr_state,
+                })
 
             db.add(
                 GitHubActivity(
                     activity_type="PULL_REQUEST",
                     developer=pr_user,
-                    description=f"PR #{pr_num} {action}: {pr_title[:80]}",
+                    description=f"PR #{pr_num} {pr_state}: {pr_title[:80]}",
                     status="Merged" if pr_state == "merged" else ("Opened" if pr_state == "open" else "Closed"),
                     ref_url=pr_url,
-                    activity_date=datetime.now(timezone.utc),
+                    activity_date=now_utc,
                 )
             )
 

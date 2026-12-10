@@ -3,7 +3,6 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import bugService from '../../services/bugService';
-import integrationService from '../../services/integrationService';
 import githubService from '../../services/githubService';
 import StatusBadge from '../../components/common/StatusBadge';
 import PriorityBadge from '../../components/common/PriorityBadge';
@@ -35,7 +34,6 @@ import {
   GitBranch,
   GitPullRequest,
   ExternalLink,
-  Plus,
   Search,
   RefreshCw,
   CheckCircle2,
@@ -93,6 +91,7 @@ export const IssueDetailPage = () => {
   // GitHub Development Tracking state
   const [commits, setCommits] = useState([]);
   const [pullRequests, setPullRequests] = useState([]);
+  const [bugBranches, setBugBranches] = useState([]);
   const [repoInfo, setRepoInfo] = useState(null);
   const [githubIssueData, setGithubIssueData] = useState(null);
   const [githubIssueError, setGithubIssueError] = useState(null);
@@ -142,7 +141,7 @@ export const IssueDetailPage = () => {
     setLoading(true);
     setError(null);
     try {
-      const [bugData, commentsData, activitiesData, attachmentsData, commitsData, prsData, repoData, ghIssueRes] = await Promise.all([
+      const [bugData, commentsData, activitiesData, attachmentsData, commitsData, prsData, repoData, ghIssueRes, branchesRes] = await Promise.all([
         bugService.getBug(id),
         bugService.getComments(id),
         bugService.getActivities(id),
@@ -151,6 +150,7 @@ export const IssueDetailPage = () => {
         githubService.getBugPullRequests(id).catch(() => []),
         githubService.getConnectionStatus().catch(() => null),
         githubService.getBugGitHubIssue(id).catch(() => null),
+        githubService.getBugBranches(id).catch(() => ({ branches: [] })),
       ]);
       setBug(bugData);
       setComments(commentsData);
@@ -158,6 +158,7 @@ export const IssueDetailPage = () => {
       setAttachments(attachmentsData);
       setCommits(commitsData);
       setPullRequests(prsData);
+      setBugBranches(Array.isArray(branchesRes?.branches) ? branchesRes.branches : []);
       setRepoInfo(repoData);
       setGithubIssueData(ghIssueRes?.issue || null);
       const effectiveError =
@@ -1223,6 +1224,70 @@ export const IssueDetailPage = () => {
               )}
             </div>
 
+            {/* Associated Branches Section */}
+            <div style={{ marginBottom: '1.25rem' }}>
+              <div
+                style={{
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  color: 'var(--text-primary)',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                  marginBottom: '0.5rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                }}
+              >
+                <GitBranch size={14} color="#059669" />
+                <span>Associated Branches ({bugBranches.length})</span>
+              </div>
+
+              {bugBranches.length === 0 ? (
+                <div
+                  style={{
+                    padding: '0.75rem 1rem',
+                    color: 'var(--text-secondary)',
+                    backgroundColor: 'var(--bg-secondary)',
+                    borderRadius: '8px',
+                    border: '1px dashed var(--border-color)',
+                    fontSize: '0.8rem',
+                  }}
+                >
+                  No Git branches linked yet. Branches appear here when commits, Pull Requests, or branch names reference BUG-{bug?.id}.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  {bugBranches.map((br) => (
+                    <a
+                      key={br.name}
+                      href={br.branch_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        padding: '0.35rem 0.65rem',
+                        borderRadius: '8px',
+                        backgroundColor: '#ecfdf5',
+                        border: '1px solid #a7f3d0',
+                        color: '#065f46',
+                        fontSize: '0.78rem',
+                        fontWeight: 600,
+                        textDecoration: 'none',
+                      }}
+                      title={`Open branch ${br.name} on GitHub (${(br.sources || []).join(', ')})`}
+                    >
+                      <GitBranch size={13} />
+                      <code>{br.name}</code>
+                      <ExternalLink size={11} />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Commits Section */}
             <div style={{ marginBottom: '1.25rem' }}>
               <div
@@ -1768,10 +1833,32 @@ export const IssueDetailPage = () => {
                   Assigned Developer
                 </span>
                 {bug.assigned_to ? (
-                  <span style={{ fontWeight: 600, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <User size={14} color="#2563eb" />
-                    {bug.assigned_to_username ? `@${bug.assigned_to_username}` : `Developer #${bug.assigned_to}`}
-                  </span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                    <span style={{ fontWeight: 600, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <User size={14} color="#2563eb" />
+                      {bug.assigned_to_username ? `@${bug.assigned_to_username}` : `Developer #${bug.assigned_to}`}
+                    </span>
+                    {bug.assigned_to_github_username && (
+                      <a
+                        href={`https://github.com/${bug.assigned_to_github_username}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          fontSize: '0.74rem',
+                          color: '#2563eb',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.25rem',
+                          textDecoration: 'none',
+                          fontWeight: 600,
+                        }}
+                      >
+                        <GitBranch size={12} />
+                        <span>GitHub: @{bug.assigned_to_github_username}</span>
+                        <ExternalLink size={10} />
+                      </a>
+                    )}
+                  </div>
                 ) : (
                   <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>Unassigned</span>
                 )}
