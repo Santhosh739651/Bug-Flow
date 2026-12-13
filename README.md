@@ -89,6 +89,4 @@ BugFlow provides a centralized platform for software defect tracking and project
 
 ## Project Status
 
-**Milestones Completed: 1, 2, 3 and 4**
-
 **Project:** BugFlow – Intelligent Software Defect Tracking System with Resolution Assistance
