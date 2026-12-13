@@ -87,7 +87,7 @@ The system provides role-based access, project dashboards, sprint management, Gi
 
 BugFlow provides a centralized platform for software defect tracking and project management. It simplifies communication between development team members, improves bug visibility, supports sprint-based development, and connects bug tracking with GitHub.
 
-Project Status
+## Project Status
 
 Current Status: Successfully Developed and Deployed
 
