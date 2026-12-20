@@ -19,8 +19,8 @@ from datetime import datetime, timezone
 from fastapi.testclient import TestClient
 
 import app.github_service as gs
-from app.database import SessionLocal
-from app.main import app, create_access_token
+from app.database import Base, SessionLocal, engine
+from app.main import app, create_access_token, password_hash
 from app.models import (
     Bug,
     BugActivity,
@@ -150,11 +150,37 @@ def mock_github_http(store: FakeGitHubStore):
 
 
 def run_tests():
+    # Ensure database schema is initialized before running against a fresh CI database
+    Base.metadata.create_all(bind=engine)
+
     db = SessionLocal()
     client = TestClient(app)
 
-    integration = db.query(GitHubIntegration).first()
-    assert integration is not None, "Expected active GitHubIntegration record"
+    created_temp_integration_id = None
+    created_temp_user_ids = []
+
+    integration = (
+        db.query(GitHubIntegration)
+        .filter(GitHubIntegration.is_active == True)
+        .first()
+        or db.query(GitHubIntegration).first()
+    )
+    if integration is None:
+        integration = GitHubIntegration(
+            repo_name="Santhosh739651/Bug-Flow",
+            repo_url="https://github.com/Santhosh739651/Bug-Flow",
+            owner="Santhosh739651",
+            default_branch="main",
+            access_token=None,
+            webhook_secret=None,
+            is_active=True,
+        )
+        db.add(integration)
+        db.commit()
+        db.refresh(integration)
+        created_temp_integration_id = integration.id
+
+    assert integration is not None and integration.is_active, "Expected active GitHubIntegration record"
     assert integration.repo_name == "Santhosh739651/Bug-Flow", f"Unexpected repo: {integration.repo_name}"
 
     # Snapshot existing DB state to restore cleanly at end
@@ -174,6 +200,18 @@ def run_tests():
         .order_by(User.id.asc())
         .first()
     )
+    if admin is None:
+        admin = User(
+            username="ci_sync_admin",
+            email="ci_sync_admin@bugflow.com",
+            hashed_password=password_hash.hash("CiSyncTestPass123!"),
+            role=UserRole.ADMIN,
+        )
+        db.add(admin)
+        db.commit()
+        db.refresh(admin)
+        created_temp_user_ids.append(admin.id)
+
     assert admin is not None, "Expected an Admin user in PostgreSQL"
     auth_headers = {"Authorization": f"Bearer {create_access_token({'sub': admin.username})}"}
 
@@ -212,7 +250,36 @@ def run_tests():
         print("[PASS] 2. Missing PAT handled gracefully without exposing secrets")
 
         # 3. Mock GitHub REST API with valid test PAT (stored strictly server-side)
+        db.expire_all()
         store = FakeGitHubStore()
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for _b in db.query(Bug).all():
+            if _b.github_issue_number is not None and _b.github_issue_number not in store.issues:
+                st_str = _b.status.value if hasattr(_b.status, "value") else str(_b.status)
+                store.issues[_b.github_issue_number] = {
+                    "number": _b.github_issue_number,
+                    "title": f"BUG-{_b.id}: {_b.title}",
+                    "body": "",
+                    "state": "closed" if st_str in ("Resolved", "Closed") else "open",
+                    "labels": [],
+                    "assignee": {"login": "Santhosh739651"},
+                    "html_url": _b.github_issue_url or f"https://github.com/Santhosh739651/Bug-Flow/issues/{_b.github_issue_number}",
+                    "created_at": now_iso,
+                    "updated_at": now_iso,
+                }
+        for _sync in db.query(GitHubIssueSync).all():
+            if _sync.github_issue_number not in store.issues:
+                store.issues[_sync.github_issue_number] = {
+                    "number": _sync.github_issue_number,
+                    "title": _sync.title or "Synced GitHub Issue",
+                    "body": _sync.body or "",
+                    "state": _sync.state or "open",
+                    "labels": [],
+                    "assignee": {"login": _sync.assignee_login or "Santhosh739651"},
+                    "html_url": _sync.github_issue_url or f"https://github.com/Santhosh739651/Bug-Flow/issues/{_sync.github_issue_number}",
+                    "created_at": now_iso,
+                    "updated_at": now_iso,
+                }
         integration.access_token = "ghp_test_sync_secret_987654"
         integration.webhook_secret = None  # allow direct JSON webhook test
         db.commit()
@@ -250,6 +317,29 @@ def run_tests():
             print(f"[PASS] 3. Automatic GitHub Issue #{bug_data['github_issue_number']} created for BUG-{new_bug_id}")
 
             # 3b. Existing BugFlow bugs synchronization & duplicate prevention
+            db.expire_all()
+            synced_bug_ids = {
+                row[0]
+                for row in db.query(GitHubIssueSync.bug_id).filter(GitHubIssueSync.bug_id.isnot(None)).all()
+            }
+            has_unsynced_bug = any(
+                b.github_issue_number is None and b.id not in synced_bug_ids
+                for b in db.query(Bug).all()
+            )
+            if not has_unsynced_bug:
+                legacy_bug = Bug(
+                    title="Pre-existing Unsynced CI Defect",
+                    description="Simulates a BugFlow issue created before GitHub PAT was connected.",
+                    priority="High",
+                    issue_type="Bug",
+                    severity="Medium",
+                    affected_module="Backend",
+                )
+                db.add(legacy_bug)
+                db.commit()
+                db.refresh(legacy_bug)
+                created_bug_ids.append(legacy_bug.id)
+
             res_sync_all_1 = client.post("/github/issues/sync", headers=auth_headers)
             assert res_sync_all_1.status_code == 200, res_sync_all_1.text
             sync_summary_1 = res_sync_all_1.json()
@@ -433,14 +523,36 @@ def run_tests():
 
             # Verify RBAC: Tester & unassigned Developer receive 403 on manual retry
             tester = db.query(User).filter(User.role == UserRole.TESTER).first()
+            if tester is None:
+                tester = User(
+                    username="ci_sync_tester",
+                    email="ci_sync_tester@bugflow.com",
+                    hashed_password=password_hash.hash("CiSyncTestPass123!"),
+                    role=UserRole.TESTER,
+                )
+                db.add(tester)
+                db.commit()
+                db.refresh(tester)
+                created_temp_user_ids.append(tester.id)
+
             unassigned_dev = db.query(User).filter(User.role == UserRole.DEVELOPER).first()
-            if tester:
-                tester_h = {"Authorization": f"Bearer {create_access_token({'sub': tester.username})}"}
-                assert client.post(f"/github/bugs/{rl_bug_id}/issue/retry", headers=tester_h).status_code == 403
-                assert client.post("/github/issues/sync", headers=tester_h).status_code == 403
-            if unassigned_dev:
-                dev_h = {"Authorization": f"Bearer {create_access_token({'sub': unassigned_dev.username})}"}
-                assert client.post(f"/github/bugs/{rl_bug_id}/issue/retry", headers=dev_h).status_code == 403
+            if unassigned_dev is None:
+                unassigned_dev = User(
+                    username="ci_sync_dev",
+                    email="ci_sync_dev@bugflow.com",
+                    hashed_password=password_hash.hash("CiSyncTestPass123!"),
+                    role=UserRole.DEVELOPER,
+                )
+                db.add(unassigned_dev)
+                db.commit()
+                db.refresh(unassigned_dev)
+                created_temp_user_ids.append(unassigned_dev.id)
+
+            tester_h = {"Authorization": f"Bearer {create_access_token({'sub': tester.username})}"}
+            assert client.post(f"/github/bugs/{rl_bug_id}/issue/retry", headers=tester_h).status_code == 403
+            assert client.post("/github/issues/sync", headers=tester_h).status_code == 403
+            dev_h = {"Authorization": f"Bearer {create_access_token({'sub': unassigned_dev.username})}"}
+            assert client.post(f"/github/bugs/{rl_bug_id}/issue/retry", headers=dev_h).status_code == 403
 
             # Clear rate limit and retry cleanly as authorized Admin
             store.force_rate_limit = False
@@ -481,11 +593,25 @@ def run_tests():
             if act.id not in orig_gh_act_ids:
                 db.delete(act)
 
-        integ = db.query(GitHubIntegration).first()
-        if integ:
-            integ.access_token = orig_token
-            integ.webhook_secret = orig_webhook_secret
-            integ.last_synced_at = orig_last_synced
+        if created_temp_integration_id is not None:
+            temp_integ = (
+                db.query(GitHubIntegration)
+                .filter(GitHubIntegration.id == created_temp_integration_id)
+                .first()
+            )
+            if temp_integ:
+                db.delete(temp_integ)
+        else:
+            integ = db.query(GitHubIntegration).first()
+            if integ:
+                integ.access_token = orig_token
+                integ.webhook_secret = orig_webhook_secret
+                integ.last_synced_at = orig_last_synced
+
+        for uid in created_temp_user_ids:
+            u = db.query(User).filter(User.id == uid).first()
+            if u:
+                db.delete(u)
 
         db.commit()
         db.close()
